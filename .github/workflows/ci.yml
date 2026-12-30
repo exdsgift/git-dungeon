@@ -53,6 +53,10 @@ jobs:
         run: cargo +stable test --locked
       - name: Build
         run: cargo +stable build --release --locked
+      # Nothing else here reads action.yml, so a mistake in it would only show in a release.
+      - name: Read the Action and the example workflow
+        if: runner.os == 'Linux'
+        run: ruby -ryaml -e 'ARGV.each { |file| YAML.load_file(file) }' action.yml examples/*.yml
       - name: Try the example workflow
         if: runner.os == 'Linux'
         run: bash examples/try-workflow.sh

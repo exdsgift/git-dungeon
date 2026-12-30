@@ -28,7 +28,7 @@ inputs:
     default: ""
   turn:
     description:
-      Which game to draw, counting on and on: each one has the next projects. The
+      Which game to draw, counting on and on. Each one has the next projects. The
       run number changes it at every run; a fixed number keeps the same ones.
     default: ${{ github.run_number }}
   token:
