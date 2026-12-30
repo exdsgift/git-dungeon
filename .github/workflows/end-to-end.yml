@@ -1,0 +1,53 @@
+name: End to end
+
+# Build git-dungeon from this checkout, read the repository owner's real profile
+# through GitHub's API, draw a game a turn from that one reading, weigh every screen
+# there is and some games, and attach the pictures. Nothing is committed. The Action's
+# own download path is proved by the release workflow instead, against each new release.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  read-and-draw:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal
+      - name: Build
+        run: cargo +stable build --release --locked
+      - name: Read the owner's profile and draw a game a turn
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dungeon=./target/release/git-dungeon
+          "$dungeon" "$GITHUB_REPOSITORY_OWNER" --output-dir screens
+          mv screens/dungeon.gif screens/turn-0.gif
+          # Two projects a game: three of them have all six.
+          for turn in 1 2; do
+            "$dungeon" --output-dir screens --turn "$turn"
+            mv screens/dungeon.gif "screens/turn-$turn.gif"
+          done
+      - name: Attach the pictures
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screens
+          path: screens/
+          if-no-files-found: error
+      # The other ignored tests write pictures to look at, or need a login.
+      - name: Weigh every shipped screen
+        shell: bash
+        run: |
+          cargo +stable test --locked --release -- --ignored --nocapture \
+            every_shipped_screen_is_light | tee weights.txt
+          # Cargo is content with a name that finds no test.
+          if ! grep -q '^test result: ok. 1 passed' weights.txt; then
+            echo "no test is called every_shipped_screen_is_light any more" >&2
+            exit 1
+          fi

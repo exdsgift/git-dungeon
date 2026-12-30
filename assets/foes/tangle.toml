@@ -1,0 +1,11 @@
+name = "Tangle"
+ink = "cream"
+
+[[pose]]
+glyphs = ['◉ ◉', '║╔╝', '╠╬╣', '╚╬╗']
+inks   = ['P P', 'ygg', 'yyg', 'ygy']
+
+[[art]]
+at = [4, 5]
+glyphs = ["⚱     ⚱⊶"]
+ink = "navy"

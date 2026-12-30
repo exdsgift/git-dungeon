@@ -1,0 +1,63 @@
+# Draws docs/font.gif, from the root of the repository:
+#   git-dungeon --example --screen font --screens docs/sheets --output-dir out
+kind = "place"
+title = ""
+floor = "black"
+trees = ["black"]
+seed = 1
+map = """
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+"""
+
+# Black squares hide the frame.
+[[art]]
+at = [0, 0]
+glyphs = [
+  '████████████████',
+  '█⚉•♥♦♣♠∙♂♀⬚⭦→←↑↓',
+  '█✕∘♡◇⩌⸙…♪♫⸬☝►◄▲▼',
+  '⒑⁈⁉≈₲Ŀ◢◣◤◥▀▌   █',
+  '█              █',
+  '│─▗▖╱╲🭋🭀🭊🬿⌂♖□⩀⟏⟎',
+  '║═▝▘⋱⋰🭅🭐🭈🭆🭑🬽†⛨☥⚱',
+  '█              █',
+  '▄▐╳┌┬┐╔╦╗🭽▔🭾⧇⊔⊙⚷',
+  '░▒▓├┼┤╠╬╣▏⛶▕★‸◉⊶',
+  '█              █',
+  '▛🮎▜└┴┘╚╩╝🭼▁🭿⛼∿🝙🝚',
+  '🮌🮕🮍╓╥╖╒╤╕◲◱◨⚇🕱⫙⌤',
+  '▙🮏▟╟╫╢╞╪╡◳◰⬓⛑☠⋒⟁',
+  '▤▥˭╙╨╜╘╧╛⊥⊤⊡¨ˆʺ∵',
+  '████████████████',
+]
+inks = [
+  'kkkkkkkkkkkkkkkk',
+  'kyeyeyeyeyeyeyey',
+  'yeyeyeyeyeyeyeye',
+  'eyeyeyeyeyeyeyek',
+  'kkkkkkkkkkkkkkkk',
+  'eyeyeyeyeyeyeyey',
+  'yeyeyeyeyeyeyeye',
+  'kkkkkkkkkkkkkkkk',
+  'yeyeyeyeyeyeyeye',
+  'eyeyeyeyeyeyeyey',
+  'kkkkkkkkkkkkkkkk',
+  'eyeyeyeyeyeyeyey',
+  'yeyeyeyeyeyeyeye',
+  'eyeyeyeyeyeyeyey',
+  'yeyeyeyeyeyeyeye',
+  'kkkkkkkkkkkkkkkk',
+]

@@ -1,0 +1,118 @@
+kind = "list"
+of = "languages"
+per_page = 4
+at = [2, 9]    # the corner of the first item
+step = [3, 0]  # from one item to the next
+every = 22     # how many moments an item stays active
+
+[item]
+box = [3, 3]
+box_ink = "ash"
+box_active = "cream"
+text = [
+  { at = [1, 1], ink = "{language.ink}", say = "{language.glyph}" },
+]
+
+[cursor]
+at = [1, 2]
+glyph = "☝"
+ink = "white"
+
+[[art]]
+at = [1, 3]
+glyphs = [
+  "     ╱⋰⋱╲     ",
+  "   ╱⋰    ⋱╲   ",
+  "   │  ∙∙  │   ",
+  "   │ ∿∿∿∿ │   ",
+  "─╱⋰        ⋱╲─",
+  "┌─▼▼──────▼▼─┐",
+  "│            │",
+  "│            │",
+  "│            │",
+  "│            │",
+  "│            │",
+  "└────────────┘",
+]
+inks = [
+  "     IIvv     ",
+  "   ii    vv   ",
+  "   i  II  v   ",
+  "   i IvvI I   ",
+  "iii        IIi",
+  "gIvvIIIIIIvvIg",
+  "I            I",
+  "I            I",
+  "I            I",
+  "I            I",
+  "I            I",
+  "gIIIIIIIIIIIIg",
+]
+
+[[art]]        # the eyes of the hood
+at = [6, 5]
+glyphs = ["◉  ◉"]
+ink = "{language.ink}"
+
+[[text]]
+at = [2, 1]
+ink = "indigo"
+say = "your"
+
+[[text]]
+at = [7, 1]
+ink = "gold"
+say = "spells"
+
+[[text]]
+at = [13, 1]
+ink = "indigo"
+say = "."
+
+# The space on either side keeps a long name off the walls, which are then drawn again.
+[[text]]
+at = [8, 13]
+center = true
+ink = "cream"
+say = " {language.name} {language.percent}% "
+
+[[text]]
+at = [1, 13]
+ink = "indigo"
+say = "│"
+
+[[text]]
+at = [14, 13]
+ink = "indigo"
+say = "│"
+
+# The sparks around the hood.
+[[text]]
+at = [12, 2]
+ink = "navy"
+say = "{language.glyph}"
+blink = "black"
+
+[[text]]
+at = [2, 3]
+ink = "navy"
+say = "{language.glyph}"
+blink = "black"
+
+[[text]]
+at = [13, 3]
+ink = "ink"
+say = "{language.glyph}"
+blink = "black"
+
+[[text]]
+at = [1, 5]
+ink = "navy"
+say = "{language.glyph}"
+blink = "black"
+
+[[text]]
+at = [14, 5]
+ink = "ink"
+say = "{language.glyph}"
+blink = "black"

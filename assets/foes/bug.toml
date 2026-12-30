@@ -1,0 +1,6 @@
+name = "Bug"
+ink = "wine"
+
+[[pose]]
+glyphs = ['\ /', '◢◉◣', '─█─', '◥▓◤']
+inks   = ['u u', 'rgP', 'uru', 'rrP']

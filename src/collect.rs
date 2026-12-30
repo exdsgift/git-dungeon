@@ -1,0 +1,803 @@
+//! Reading a profile through the GitHub CLI. Only public data: a private repository is dropped as
+//! soon as an answer is read.
+
+mod shapes;
+
+use crate::agents::{self, AUTO, PullRequest, SINCE};
+use crate::data::{Day, Language, Repo, Snapshot, civil_date};
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use shapes::{Account, List, Owned, Pull, Repository};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
+use std::error::Error;
+use std::fmt;
+use std::io::ErrorKind;
+use std::process::Command;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Why a profile could not be read.
+#[derive(Debug)]
+pub enum CollectError {
+    /// `gh` is not on `PATH`.
+    GhMissing,
+    /// `gh` ran and failed (authentication, rate limit, query error).
+    GhFailed {
+        /// The account or project being read.
+        about: String,
+        /// What `gh` printed.
+        message: String,
+    },
+    /// GitHub has no user with this login.
+    AccountNotFound(String),
+    /// GitHub has no public repository with this name.
+    ProjectNotFound(String),
+    /// GitHub answered in a shape this version does not understand.
+    BadResponse {
+        /// The account or project being read.
+        about: String,
+        /// What was wrong with the answer.
+        detail: String,
+    },
+}
+
+impl fmt::Display for CollectError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::GhMissing => f.write_str("gh not found; install it from https://cli.github.com"),
+            Self::GhFailed { about, message } => {
+                write!(f, "gh api failed while reading {about}: {message}")
+            }
+            Self::AccountNotFound(login) => write!(
+                f,
+                "GitHub has no user named {login}; check the login (an organization has no \
+                 contributions of its own)"
+            ),
+            Self::ProjectNotFound(name) => write!(
+                f,
+                "GitHub has no public project named {name:?}; write it as owner/name, or {AUTO} \
+                 for the ones with the most commits"
+            ),
+            Self::BadResponse { about, detail } => {
+                write!(f, "unexpected GitHub response for {about}: {detail}")
+            }
+        }
+    }
+}
+
+impl Error for CollectError {}
+
+const SECONDS_PER_DAY: u64 = 86_400;
+/// The most projects shown.
+const PROJECTS: usize = 6;
+/// The days whose commits tell what a person works on.
+const LATELY: i64 = 90;
+
+/// The account, its calendar and the repositories it committed to since a day.
+const PROFILE: &str = "query($login: String!, $from: DateTime!) { user(login: $login) { \
+    createdAt year: contributionsCollection { contributionCalendar { weeks { \
+    days: contributionDays { date weekday count: contributionCount } } } } \
+    lately: contributionsCollection(from: $from) { \
+    projects: commitContributionsByRepository(maxRepositories: 100) { \
+    commits: contributions { totalCount } repository { name: nameWithOwner isPrivate \
+    stargazerCount primaryLanguage { name } issues(states: OPEN) { totalCount } } } } } }";
+
+/// One repository, by its name.
+const PROJECT: &str = "query($owner: String!, $name: String!) { \
+    repository(owner: $owner, name: $name) { name: nameWithOwner isPrivate \
+    stargazerCount primaryLanguage { name } issues(states: OPEN) { totalCount } } }";
+
+/// The account's own public repositories, with their languages.
+const OWNED: &str = "query($login: String!, $after: String) { user(login: $login) { \
+    repositories(first: 100, after: $after, ownerAffiliations: OWNER, privacy: PUBLIC, \
+    isFork: false) { pageInfo { hasNextPage endCursor } nodes { stargazerCount \
+    languages(first: 100) { edges { size node { name } } } } } } }";
+
+/// The account's pull requests, newest first, with whatever an agent may have signed. GitHub's
+/// search would be quicker to ask, but it finds pull requests that merely mention an agent.
+const PULL_REQUESTS: &str = "query($login: String!, $after: String) { user(login: $login) { \
+    pullRequests(first: 50, after: $after, orderBy: {field: CREATED_AT, direction: DESC}) { \
+    pageInfo { hasNextPage endCursor } nodes { createdAt mergedAt body headRefName \
+    repository { isPrivate } commits(first: 50) { nodes { commit { message } } } \
+    reviews(first: 20) { nodes { author { login } } } } } } }";
+
+/// Reads what GitHub shows of `login`. `projects` are names as `owner/name`, which always have a
+/// place, and `AUTO`, which fills the others with the repositories of the most recent commits.
+pub fn collect(login: &str, projects: &[String]) -> Result<Snapshot, CollectError> {
+    let today = days_since_epoch();
+    let from = format!("{}T00:00:00Z", civil_date(today - LATELY));
+    let profile = ask(login, PROFILE, &[("login", login), ("from", &from)])?;
+    let profile = parse_profile(&profile, login)?;
+    let repos = choose(projects, &profile.recent, |name| {
+        // A name without an owner is one GitHub does not have either.
+        let (owner, short) = name.split_once('/').unwrap_or(("", name));
+        parse_project(
+            &ask(name, PROJECT, &[("owner", owner), ("name", short)])?,
+            name,
+        )
+    })?;
+    let (stars, languages) = add_up(&pages(login, "repositories", OWNED, parse_owned)?);
+    let pulls = pages(login, "pull requests", PULL_REQUESTS, parse_pulls)?;
+    Ok(Snapshot {
+        login: login.to_owned(),
+        collected: civil_date(today),
+        created: profile.created,
+        stars,
+        days: profile.days,
+        repos,
+        languages,
+        agents: agents::count(&pulls),
+        merged_week: merged_week(&pulls, today),
+        places: BTreeMap::new(),
+    })
+}
+
+/// Asks `gh` one query about an account or a project.
+fn ask(about: &str, query: &str, fields: &[(&str, &str)]) -> Result<Value, CollectError> {
+    let mut command = Command::new("gh");
+    // -f sends every value as a string; -F would turn a numeric login into a number.
+    command.args(["api", "graphql", "-f", &format!("query={query}")]);
+    for (name, value) in fields {
+        command.args(["-f", &format!("{name}={value}")]);
+    }
+    let output = command.output().map_err(|error| match error.kind() {
+        ErrorKind::NotFound => CollectError::GhMissing,
+        _ => CollectError::GhFailed {
+            about: about.to_owned(),
+            message: error.to_string(),
+        },
+    })?;
+    let ok = output.status.success();
+    answer(about, query, ok, &output.stdout, &output.stderr)
+}
+
+/// What `gh` printed for a query: an answer, or why there is none.
+fn answer(
+    about: &str,
+    query: &str,
+    ok: bool,
+    stdout: &[u8],
+    stderr: &[u8],
+) -> Result<Value, CollectError> {
+    let response = serde_json::from_slice::<Value>(stdout);
+    // gh fails when GitHub finds nothing, but prints the answer, whose reader says it better.
+    if ok || response.as_ref().is_ok_and(is_nothing) {
+        return response.map_err(|error| CollectError::BadResponse {
+            about: about.to_owned(),
+            detail: format!("gh output is not JSON: {error}"),
+        });
+    }
+    let message = match response {
+        // These two are about all a person does, and GitHub's own words may name an organization.
+        Ok(response) if [PROFILE, PULL_REQUESTS].contains(&query) => {
+            format!("GitHub answered {}", kinds(&response))
+        }
+        _ => String::from_utf8_lossy(stderr).trim().to_owned(),
+    };
+    Err(CollectError::GhFailed {
+        about: about.to_owned(),
+        message,
+    })
+}
+
+/// Whether GitHub has no such account or project. The same error beside one that is there means
+/// that a part of it is missing.
+fn is_nothing(response: &Value) -> bool {
+    let missing = |part| response["data"].get(part).is_some_and(Value::is_null);
+    response["errors"][0]["type"] == "NOT_FOUND" && (missing("user") || missing("repository"))
+}
+
+/// The kinds of the errors in an answer.
+fn kinds(response: &Value) -> String {
+    let Some(errors) = response["errors"].as_array() else {
+        // Refused before the query was read.
+        return format!("HTTP {}", response["status"].as_str().unwrap_or("error"));
+    };
+    let kinds = errors.iter().map(|error| error["type"].as_str());
+    let kinds: BTreeSet<&str> = kinds
+        .map(|kind| kind.unwrap_or("an unnamed error"))
+        .collect();
+    Vec::from_iter(kinds).join(", ")
+}
+
+/// One page of a list.
+struct Page<T> {
+    entries: Vec<T>,
+    /// Where the next page starts, or `None` when no later page matters.
+    next: Option<String>,
+}
+
+/// Reads a list of `login`'s to its end, telling how far it is, as it can take minutes.
+fn pages<T>(
+    login: &str,
+    what: &str,
+    query: &str,
+    parse: fn(&Value, &str) -> Result<Page<T>, CollectError>,
+) -> Result<Vec<T>, CollectError> {
+    let mut entries = Vec::new();
+    let mut after: Option<String> = None;
+    loop {
+        let mut fields = vec![("login", login)];
+        fields.extend(after.as_deref().map(|cursor| ("after", cursor)));
+        let page = parse(&ask(login, query, &fields)?, login)?;
+        entries.extend(page.entries);
+        eprintln!("read {} {what}", entries.len());
+        after = page.next;
+        if after.is_none() {
+            return Ok(entries);
+        }
+    }
+}
+
+/// The part of an answer about an account or a project that is at `path`.
+fn part<T: DeserializeOwned>(response: &Value, path: &str, about: &str) -> Result<T, CollectError> {
+    let bad = |detail| CollectError::BadResponse {
+        about: about.to_owned(),
+        detail,
+    };
+    let found = response.pointer(path);
+    let found = found.ok_or_else(|| bad(format!("{path} is missing")))?;
+    T::deserialize(found).map_err(|error| bad(format!("{path}: {error}")))
+}
+
+/// What `PROFILE` tells.
+struct Profile {
+    created: u16,
+    days: Vec<Day>,
+    /// The public repositories with recent commits, the one with the most first.
+    recent: Vec<Repo>,
+}
+
+/// Reads the answer to `PROFILE`.
+fn parse_profile(response: &Value, login: &str) -> Result<Profile, CollectError> {
+    let account: Option<Account> = part(response, "/data/user", login)?;
+    let account = account.ok_or_else(|| CollectError::AccountNotFound(login.to_owned()))?;
+    let year = account
+        .created_at
+        .get(..4)
+        .and_then(|year| year.parse().ok());
+    let created = year.ok_or_else(|| CollectError::BadResponse {
+        about: login.to_owned(),
+        detail: format!("createdAt: {:?} is no time", account.created_at),
+    })?;
+    let public = account.lately.projects.into_iter();
+    let public = public.filter(|project| !project.repository.is_private);
+    let mut recent: Vec<Repo> = public
+        .map(|project| project.repository.with(project.commits.total_count))
+        .collect();
+    // The repository that holds the profile's README is no project.
+    let own = format!("{login}/{login}");
+    recent.retain(|repo| !repo.name.eq_ignore_ascii_case(&own));
+    recent.sort_by(|a, b| (b.commits, b.stars, &a.name).cmp(&(a.commits, a.stars, &b.name)));
+    let weeks = account.year.contribution_calendar.weeks;
+    Ok(Profile {
+        created,
+        days: weeks.into_iter().flat_map(|week| week.days).collect(),
+        recent,
+    })
+}
+
+/// Reads the answer to `PROJECT`. A private repository counts as missing.
+fn parse_project(response: &Value, name: &str) -> Result<Repo, CollectError> {
+    let found: Option<Repository> = part(response, "/data/repository", name)?;
+    let public = found.filter(|repository| !repository.is_private);
+    let public = public.ok_or_else(|| CollectError::ProjectNotFound(name.to_owned()))?;
+    Ok(public.with(0))
+}
+
+/// The projects shown, in the order of the list. The ones it names have the first claim, and `find`
+/// looks for all of them; `recent` ones take the places left, where `AUTO` is written.
+fn choose(
+    list: &[String],
+    recent: &[Repo],
+    find: impl Fn(&str) -> Result<Repo, CollectError>,
+) -> Result<Vec<Repo>, CollectError> {
+    let place = |repos: &[Repo], wanted: &Repo| {
+        let same = |repo: &Repo| repo.name.eq_ignore_ascii_case(&wanted.name);
+        repos.iter().position(same)
+    };
+    let mut chosen: Vec<Repo> = Vec::new();
+    let mut auto = None;
+    for entry in list {
+        if entry.eq_ignore_ascii_case(AUTO) {
+            auto = auto.or(Some(chosen.len()));
+            continue;
+        }
+        let named = find(entry)?;
+        if place(&chosen, &named).is_none() {
+            // Only the recent ones tell the person's commits.
+            let known = place(recent, &named).map(|at| recent[at].clone());
+            chosen.push(known.unwrap_or(named));
+        }
+    }
+    chosen.truncate(PROJECTS);
+    if let Some(at) = auto {
+        let others = recent.iter().filter(|repo| place(&chosen, repo).is_none());
+        let others = others.take(PROJECTS - chosen.len()).cloned();
+        let others: Vec<Repo> = others.collect();
+        let at = at.min(chosen.len());
+        chosen.splice(at..at, others);
+    }
+    Ok(chosen)
+}
+
+/// Reads one answer to `OWNED`.
+fn parse_owned(response: &Value, login: &str) -> Result<Page<Owned>, CollectError> {
+    let list: List<Owned> = part(response, "/data/user/repositories", login)?;
+    Ok(Page {
+        entries: list.nodes,
+        next: list.page_info.next(),
+    })
+}
+
+/// The stars of some repositories and the languages they are written in, the largest first.
+fn add_up(owned: &[Owned]) -> (u32, Vec<Language>) {
+    let mut bytes: BTreeMap<&str, u64> = BTreeMap::new();
+    let languages = owned.iter().flat_map(|repository| &repository.languages);
+    for written in languages.flat_map(|languages| &languages.edges) {
+        *bytes.entry(&written.node.name).or_default() += written.size;
+    }
+    let language = |(name, bytes): (&str, u64)| Language {
+        name: name.to_owned(),
+        bytes,
+    };
+    let mut languages: Vec<Language> = bytes.into_iter().map(language).collect();
+    // The sort is stable, so ties stay in the order of their names.
+    languages.sort_by_key(|language| Reverse(language.bytes));
+    let stars = owned.iter().map(|repository| repository.stargazer_count);
+    (stars.sum(), languages)
+}
+
+/// Reads one answer to `PULL_REQUESTS`: the public ones opened since `SINCE`.
+fn parse_pulls(response: &Value, login: &str) -> Result<Page<PullRequest>, CollectError> {
+    let list: List<Pull> = part(response, "/data/user/pullRequests", login)?;
+    let recent = |pull: &&Pull| pull.created_at.as_str() >= SINCE;
+    let more = list.nodes.iter().all(|pull| recent(&pull));
+    let pulls = list.nodes.iter().filter(recent);
+    let pulls = pulls
+        .filter(|pull| !pull.repository.is_private)
+        .map(|pull| {
+            let commits = pull.commits.nodes.iter();
+            let messages = commits.map(|node| node.commit.message.as_str());
+            let reviews = pull.reviews.iter().flat_map(|reviews| &reviews.nodes);
+            // A deleted account leaves reviews without an author.
+            let reviewers =
+                reviews.filter_map(|review| Some(review.author.as_ref()?.login.as_str()));
+            PullRequest::new(
+                messages.chain([pull.body.as_str()]),
+                &pull.head_ref_name,
+                reviewers,
+                pull.merged_at.as_deref(),
+            )
+        });
+    Ok(Page {
+        entries: pulls.collect(),
+        next: list.page_info.next().filter(|_| more),
+    })
+}
+
+/// The pull requests merged `today`, a day counted from 1970-01-01, or in the six days before.
+fn merged_week(pulls: &[PullRequest], today: i64) -> u32 {
+    let week = civil_date(today - 6)..=civil_date(today);
+    let merged = pulls.iter().filter_map(|pull| pull.merged.as_ref());
+    merged.filter(|day| week.contains(day)).count() as u32
+}
+
+/// Whole days from 1970-01-01 to now, in UTC.
+fn days_since_epoch() -> i64 {
+    let elapsed = SystemTime::now().duration_since(UNIX_EPOCH);
+    elapsed.map_or(0, |elapsed| (elapsed.as_secs() / SECONDS_PER_DAY) as i64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::day_number;
+    use serde_json::json;
+    use std::{env, fs};
+
+    /// A repository as GitHub answers it.
+    fn repository(name: &str, private: bool, stars: u32) -> Value {
+        json!({
+            "name": name, "isPrivate": private, "stargazerCount": stars,
+            "primaryLanguage": { "name": "Rust" }, "issues": { "totalCount": 3 },
+        })
+    }
+
+    /// The answer to `PROFILE` for an account that made some commits to some repositories.
+    fn profile(projects: &[(u32, Value)]) -> Value {
+        let projects: Vec<Value> = projects
+            .iter()
+            .map(|(commits, repository)| {
+                json!({ "commits": { "totalCount": commits }, "repository": repository })
+            })
+            .collect();
+        let weeks = json!([
+            { "days": [{ "date": "2026-12-26", "weekday": 6, "count": 4 }] },
+            { "days": [
+                { "date": "2026-12-27", "weekday": 0, "count": 0 },
+                { "date": "2026-12-28", "weekday": 1, "count": 12 },
+            ] },
+        ]);
+        json!({ "data": { "user": {
+            "createdAt": "2019-05-04T10:00:00Z",
+            "year": { "contributionCalendar": { "weeks": weeks } },
+            "lately": { "projects": projects },
+        } } })
+    }
+
+    /// One page of a list of `octo-hero`'s.
+    fn page(list: &str, nodes: &[Value], more: bool) -> Value {
+        let info = json!({ "hasNextPage": more, "endCursor": "abc" });
+        json!({ "data": { "user": { list: { "pageInfo": info, "nodes": nodes } } } })
+    }
+
+    /// A pull request as GitHub answers it.
+    fn pull(created: &str, private: bool) -> Value {
+        json!({
+            "createdAt": created, "mergedAt": "2026-12-20T10:00:00Z", "body": "",
+            "headRefName": "claude/x", "repository": { "isPrivate": private },
+            "commits": { "nodes": [{ "commit": { "message": "fix" } }] },
+            "reviews": { "nodes": [{ "author": null }, { "author": { "login": "Cursor" } }] },
+        })
+    }
+
+    fn names(repos: &[Repo]) -> Vec<&str> {
+        repos.iter().map(|repo| repo.name.as_str()).collect()
+    }
+
+    fn list(entries: &[&str]) -> Vec<String> {
+        entries.iter().map(|&entry| entry.to_owned()).collect()
+    }
+
+    /// Finds any project, spelled as GitHub spells it, but for one it does not know.
+    fn find(name: &str) -> Result<Repo, CollectError> {
+        let answer = match name {
+            "paper-guild/ghost" => json!({ "data": { "repository": null } }),
+            _ => json!({ "data": { "repository": repository(&name.to_lowercase(), false, 7) } }),
+        };
+        parse_project(&answer, name)
+    }
+
+    #[test]
+    fn projects_are_the_six_with_most_commits_lately() {
+        let answer = profile(&[
+            (9, repository("paper-guild/atlas", false, 50)),
+            (90, repository("octo-hero/diary", true, 0)),
+            (80, repository("Octo-Hero/octo-hero", false, 0)),
+            (9, repository("octo-hero/lantern", false, 400)),
+            (9, repository("octo-hero/kite", false, 50)),
+            (30, repository("octo-hero/moss", false, 0)),
+            (2, repository("octo-hero/tide", false, 0)),
+            (3, repository("octo-hero/reef", false, 0)),
+            (1, repository("octo-hero/last", false, 999)),
+        ]);
+        let recent = parse_profile(&answer, "octo-hero").unwrap().recent;
+        let six = [
+            "octo-hero/moss",
+            "octo-hero/lantern",
+            "octo-hero/kite",
+            "paper-guild/atlas",
+            "octo-hero/reef",
+            "octo-hero/tide",
+        ];
+        let auto = choose(&list(&["auto"]), &recent, find).unwrap();
+        assert_eq!(names(&auto), six);
+        let first = Repo {
+            name: "octo-hero/moss".to_owned(),
+            language: Some("Rust".to_owned()),
+            stars: 0,
+            issues: 3,
+            commits: 30,
+        };
+        assert_eq!(auto[0], first);
+    }
+
+    #[test]
+    fn a_project_written_by_hand_always_has_its_place() {
+        let busy = ["one", "two", "three", "four", "five", "six", "seven"];
+        let recent: Vec<Repo> = busy
+            .iter()
+            .zip((1..=7).rev())
+            .map(|(name, commits)| Repo {
+                name: format!("octo-hero/{name}"),
+                language: None,
+                stars: 0,
+                issues: 0,
+                commits,
+            })
+            .collect();
+        let chosen = |entries: &[&str], recent: &[Repo]| {
+            let repos = choose(&list(entries), recent, find).unwrap();
+            let short = repos
+                .iter()
+                .map(|repo| repo.name.rsplit('/').next().unwrap());
+            short.collect::<Vec<_>>().join(" ")
+        };
+        for (entries, expected) in [
+            (vec!["auto"], "one two three four five six"),
+            // `auto` fills what is left, where it is written.
+            (vec!["auto", "a/map"], "one two three four five map"),
+            (
+                vec!["a/map", "AUTO", "a/kite"],
+                "map one two three four kite",
+            ),
+            (vec!["auto", "a/map", "auto"], "one two three four five map"),
+            // A busy project stays where the person wrote it.
+            (vec!["auto", "Octo-Hero/Two"], "one three four five six two"),
+            (
+                vec!["octo-hero/seven", "auto"],
+                "seven one two three four five",
+            ),
+            // Twice the same is once.
+            (
+                vec!["a/map", "A/Map", "auto"],
+                "map one two three four five",
+            ),
+            (vec!["a/map"], "map"),
+            (
+                vec!["a/b", "a/c", "a/d", "a/e", "a/f", "a/g", "a/h", "auto"],
+                "b c d e f g",
+            ),
+            (
+                vec!["auto", "a/b", "a/c", "a/d", "a/e", "a/f", "a/g", "a/h"],
+                "b c d e f g",
+            ),
+            (vec![], ""),
+        ] {
+            assert_eq!(chosen(&entries, &recent), expected, "{entries:?}");
+        }
+        assert_eq!(chosen(&["auto", "a/map"], &recent[..2]), "one two map");
+
+        // One that is busy keeps its commits; of another nothing is known.
+        let commits = |name: &str| choose(&list(&[name]), &recent, find).unwrap()[0].commits;
+        assert_eq!((commits("OCTO-HERO/one"), commits("a/map")), (7, 0));
+    }
+
+    #[test]
+    fn a_profile_tells_its_year_and_its_days() {
+        let read = parse_profile(&profile(&[]), "octo-hero").unwrap();
+        assert_eq!(read.created, 2019);
+        let days: Vec<(&str, u8, u32)> = read
+            .days
+            .iter()
+            .map(|day| (day.date.as_str(), day.weekday, day.count))
+            .collect();
+        let expected = [
+            ("2026-12-26", 6, 4),
+            ("2026-12-27", 0, 0),
+            ("2026-12-28", 1, 12),
+        ];
+        assert_eq!(days, expected);
+        assert!(read.recent.is_empty());
+    }
+
+    #[test]
+    fn languages_add_up_across_repositories() {
+        let repository = |stars: u32, languages: &[(&str, u64)]| {
+            let edges: Vec<Value> = languages
+                .iter()
+                .map(|(name, size)| json!({ "size": size, "node": { "name": name } }))
+                .collect();
+            json!({ "stargazerCount": stars, "languages": { "edges": edges } })
+        };
+        let nodes = [
+            repository(3, &[("Rust", 500), ("Shell", 20)]),
+            repository(0, &[]),
+            repository(40, &[("Python", 900), ("Rust", 5_000_000_000), ("C", 20)]),
+        ];
+        let read = parse_owned(&page("repositories", &nodes, true), "octo-hero").unwrap();
+        assert_eq!(read.next.as_deref(), Some("abc"));
+        let (stars, languages) = add_up(&read.entries);
+        assert_eq!(stars, 43);
+        let found: Vec<(&str, u64)> = languages
+            .iter()
+            .map(|language| (language.name.as_str(), language.bytes))
+            .collect();
+        let expected = [
+            ("Rust", 5_000_000_500),
+            ("Python", 900),
+            ("C", 20),
+            ("Shell", 20),
+        ];
+        assert_eq!(found, expected);
+        let last = parse_owned(&page("repositories", &nodes, false), "octo-hero").unwrap();
+        assert_eq!(last.next, None);
+    }
+
+    #[test]
+    fn merged_this_week_counts_seven_days() {
+        let merged = [
+            Some("2026-12-31T00:00:00Z"),
+            Some("2026-12-30T23:59:59Z"),
+            Some("2026-12-27T12:00:00Z"),
+            Some("2026-12-24T00:00:00Z"),
+            Some("2026-12-23T23:59:59Z"),
+            None,
+        ];
+        let pulls = merged.map(|time| PullRequest::new([].into_iter(), "", [].into_iter(), time));
+        let today = day_number("2026-12-30").unwrap();
+        assert_eq!(merged_week(&pulls, today), 3);
+    }
+
+    #[test]
+    fn a_missing_project_is_an_error_that_names_it() {
+        let gone = json!({
+            "data": { "repository": null },
+            "errors": [{ "type": "NOT_FOUND", "path": ["repository"] }],
+        });
+        let private = json!({ "data": { "repository": repository("a/b", true, 0) } });
+        for answer in [gone, private] {
+            let error = parse_project(&answer, "paper-guild/ghost").unwrap_err();
+            let message = error.to_string();
+            assert!(
+                message.starts_with("GitHub has no public project named \"paper-guild/ghost\""),
+                "{message}"
+            );
+        }
+        // It is one wherever it is written, also after the six that are shown.
+        let mut entries = list(&["auto", "a/b", "a/c", "a/d", "a/e", "a/f", "a/g"]);
+        for at in [0, 1, 7] {
+            entries.insert(at, "paper-guild/ghost".to_owned());
+            let error = choose(&entries, &[], find).unwrap_err();
+            let named = matches!(&error, CollectError::ProjectNotFound(n) if n.ends_with("ghost"));
+            assert!(named, "{error}");
+            entries.remove(at);
+        }
+    }
+
+    #[test]
+    fn a_missing_account_is_an_error_that_names_it() {
+        let answer = json!({ "data": { "user": null }, "errors": [{ "type": "NOT_FOUND" }] });
+        let error = parse_profile(&answer, "octo-nobody").err().unwrap();
+        assert!(matches!(&error, CollectError::AccountNotFound(login) if login == "octo-nobody"));
+        assert!(error.to_string().contains("no user named octo-nobody"));
+    }
+
+    #[test]
+    fn private_pull_requests_are_left_out_and_every_page_is_read() {
+        let nodes = [
+            pull("2026-01-01T00:00:00Z", false),
+            pull("2025-01-01T00:00:00Z", true),
+        ];
+        let read = parse_pulls(&page("pullRequests", &nodes, true), "octo-hero").unwrap();
+        assert_eq!(read.next.as_deref(), Some("abc"));
+        assert_eq!(read.entries.len(), 1);
+        let found = agents::count(&read.entries);
+        let found: Vec<&str> = found.iter().map(|usage| usage.agent.as_str()).collect();
+        assert_eq!(found, ["claude", "cursor"]);
+        let last = parse_pulls(&page("pullRequests", &nodes, false), "octo-hero").unwrap();
+        assert_eq!(last.next, None);
+    }
+
+    #[test]
+    fn reading_stops_at_the_pull_requests_older_than_the_agents() {
+        let nodes = [
+            pull("2023-01-01T00:00:00Z", false),
+            pull("2022-12-31T23:59:59Z", false),
+        ];
+        let read = parse_pulls(&page("pullRequests", &nodes, true), "octo-hero").unwrap();
+        assert_eq!((read.entries.len(), read.next), (1, None));
+    }
+
+    #[test]
+    fn an_unexpected_answer_is_an_error() {
+        let answer = json!({ "data": { "user": { "createdAt": 7 } } });
+        for error in [
+            parse_profile(&answer, "octo-hero").err().unwrap(),
+            parse_profile(&json!({}), "octo-hero").err().unwrap(),
+            parse_pulls(&answer, "octo-hero").err().unwrap(),
+            parse_owned(&answer, "octo-hero").err().unwrap(),
+        ] {
+            let message = error.to_string();
+            assert!(
+                message.starts_with("unexpected GitHub response for octo-hero: /data/user"),
+                "{message}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_missing_account_or_project_passes_as_not_found() {
+        let read = |query, data: Value| {
+            let errors = json!([{ "type": "NOT_FOUND", "message": "Could not resolve" }]);
+            let stdout = json!({ "data": data, "errors": errors }).to_string();
+            answer("octo-hero", query, false, stdout.as_bytes(), b"gh: failed")
+        };
+        assert!(read(PROFILE, json!({ "user": null })).is_ok());
+        assert!(read(PROJECT, json!({ "repository": null })).is_ok());
+        // Something else is missing, so the rest is not the whole answer.
+        let whole = page("pullRequests", &[], false)["data"].clone();
+        for error in [
+            read(PULL_REQUESTS, whole).unwrap_err(),
+            read(
+                PROJECT,
+                json!({ "repository": repository("a/b", false, 0) }),
+            )
+            .unwrap_err(),
+            read(PROFILE, Value::Null).unwrap_err(),
+        ] {
+            assert!(matches!(error, CollectError::GhFailed { .. }), "{error}");
+        }
+    }
+
+    #[test]
+    fn an_error_about_all_a_person_does_tells_its_kind_alone() {
+        let told = |query, stdout: &str| {
+            let stderr = b"gh: `secret-guild` forbids this token";
+            let error = answer("octo-hero", query, false, stdout.as_bytes(), stderr).unwrap_err();
+            error.to_string()
+        };
+        let words = "`secret-guild` forbids this token";
+        let forbidden = json!({ "data": null, "errors": [
+            { "type": "FORBIDDEN", "message": words },
+            { "type": "FORBIDDEN", "message": words },
+            { "message": words },
+        ] });
+        let refused = json!({ "message": words, "status": "401" });
+        let start = "gh api failed while reading octo-hero: ";
+        for query in [PROFILE, PULL_REQUESTS] {
+            for (answer, kind) in [
+                (&forbidden, "GitHub answered FORBIDDEN, an unnamed error"),
+                (&refused, "GitHub answered HTTP 401"),
+            ] {
+                assert_eq!(told(query, &answer.to_string()), format!("{start}{kind}"));
+            }
+            // Without an answer the words are those of gh.
+            assert_eq!(told(query, ""), format!("{start}gh: {words}"));
+        }
+        // These two speak only of what is public, or of what the person wrote.
+        for query in [PROJECT, OWNED] {
+            assert_eq!(
+                told(query, &forbidden.to_string()),
+                format!("{start}gh: {words}")
+            );
+        }
+    }
+
+    #[test]
+    fn what_github_leaves_out_does_not_stop_the_reading() {
+        let rust = json!({ "size": 5, "node": { "name": "Rust" } });
+        let nodes = [
+            Value::Null,
+            json!({ "stargazerCount": 1, "languages": null }),
+            json!({ "stargazerCount": 2, "languages": { "edges": null } }),
+            json!({ "stargazerCount": 3, "languages": { "edges": [null, rust] } }),
+        ];
+        let read = parse_owned(&page("repositories", &nodes, false), "octo-hero").unwrap();
+        let (stars, languages) = add_up(&read.entries);
+        assert_eq!((stars, languages.len(), languages[0].bytes), (6, 1, 5));
+
+        let whole = pull("2026-01-01T00:00:00Z", false);
+        let without = |key: &str, value: Value| {
+            let mut pull = whole.clone();
+            pull[key] = value;
+            pull
+        };
+        let nodes = [
+            Value::Null,
+            without("reviews", Value::Null),
+            without("reviews", json!({ "nodes": [null] })),
+            without("commits", json!({ "nodes": null })),
+        ];
+        let read = parse_pulls(&page("pullRequests", &nodes, true), "octo-hero").unwrap();
+        assert_eq!(agents::count(&read.entries)[0].pull_requests, 3);
+        assert_eq!(read.next.as_deref(), Some("abc"));
+
+        let info = json!({ "hasNextPage": false, "endCursor": null });
+        let empty = json!({ "pageInfo": info, "nodes": null });
+        let empty = json!({ "data": { "user": { "pullRequests": empty, "repositories": empty } } });
+        assert!(parse_pulls(&empty, "octo-hero").unwrap().entries.is_empty());
+        assert!(parse_owned(&empty, "octo-hero").unwrap().entries.is_empty());
+    }
+
+    #[test]
+    #[ignore = "reads the profile named in GIT_DUNGEON_LOGIN into out/profile.json"]
+    fn read_a_profile() {
+        let login = env::var("GIT_DUNGEON_LOGIN").expect("GIT_DUNGEON_LOGIN names no login");
+        let snapshot = collect(&login, &list(&[AUTO])).unwrap();
+        fs::create_dir_all("out").unwrap();
+        let written = serde_json::to_string_pretty(&snapshot).unwrap();
+        fs::write("out/profile.json", written).unwrap();
+    }
+}

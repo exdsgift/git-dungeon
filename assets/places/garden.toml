@@ -1,0 +1,32 @@
+kind = "place"
+title = "{repo.name}"
+count = "{repo.stars}"
+sign = "★"
+wall = ["wine", "ink", "ash"]
+floor = "navy"
+trees = ["wine", "dusk", "mauve", "ink", "wine", "dusk"]
+seed = 8473
+map = """
+tttttttttttttt
+ttt.#####.tttt
+tt..#,&,#...tt
+tt..#,,,#...tt
+t.g.##,##!...t
+t.....:......t
+t..~~.:.~~~..t
+t.~~~~=~~~~~.t
+t.~~~~=~~~~~.t
+t..!~.:.~~~..t
+t...lmmmrf...t
+tt...p:p....tt
+ttt...@.&.tttt
+tttt..:..ttttt
+"""
+
+[things]
+g = { glyph = "⸙", ink = "wine" }
+f = { glyph = "⸙", ink = "pink" }
+l = { glyph = "╒", ink = "wine" }
+m = { glyph = "═", ink = "wine" }
+r = { glyph = "╕", ink = "wine" }
+p = { glyph = "║", ink = "wine" }

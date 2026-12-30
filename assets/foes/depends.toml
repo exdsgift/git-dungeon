@@ -1,0 +1,22 @@
+name = "Depends"
+ink = "violet"
+
+[[pose]]
+glyphs = ['┌◢█◣┐', '│◉█◉│', '∙▼ ▼∙']
+inks   = ['uvvIu', 'ugvgu', 'uy yu']
+
+# The thread it hangs from.
+[[art]]
+at = [8, 5]
+glyphs = ["│", "│"]
+ink = "ash"
+
+[[art]]
+at = [4, 5]
+glyphs = ["╲     ╱"]
+ink = "navy"
+
+[[art]]
+at = [3, 8]
+glyphs = ["♣        ♣"]
+ink = "pine"

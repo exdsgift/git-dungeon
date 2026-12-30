@@ -1,0 +1,26 @@
+name = "Leak"
+ink = "green"
+
+art = [
+  { at = [4, 5], glyphs = ["╗", "║"], ink = "navy" },   # the pipe
+  { at = [4, 7], glyphs = ["∙"], ink = "moss" },
+  { at = [12, 8], glyphs = ["⟎"], ink = "navy" },
+  # A bubble over its head, in twelve beats.
+  { at = [7, 5], glyphs = ["∘"], ink = "moss", every = 3, beat = [1, 12] },
+  { at = [7, 6], glyphs = ["∘"], ink = "moss", every = 3, beat = [2, 12] },
+  { at = [8, 5], glyphs = ["∙"], ink = "moss", every = 3, beat = [3, 12] },
+  { at = [8, 6], glyphs = ["∙"], ink = "moss", every = 3, beat = [4, 12] },
+  { at = [6, 5], glyphs = ["∘"], ink = "moss", every = 3, beat = [5, 12] },
+  { at = [6, 6], glyphs = ["∘"], ink = "moss", every = 3, beat = [6, 12] },
+  { at = [7, 5], glyphs = ["∙"], ink = "moss", every = 3, beat = [7, 12] },
+  { at = [7, 6], glyphs = ["∙"], ink = "moss", every = 3, beat = [8, 12] },
+  { at = [8, 5], glyphs = ["∘"], ink = "moss", every = 3, beat = [9, 12] },
+  { at = [8, 6], glyphs = ["∘"], ink = "moss", every = 3, beat = [10, 12] },
+  { at = [6, 5], glyphs = ["∙"], ink = "moss", every = 3, beat = [11, 12] },
+  { at = [6, 6], glyphs = ["∙"], ink = "moss", every = 3, beat = [12, 12] },
+]
+
+[[pose]]
+glyphs  = ['🭈██🬽', '█••█', '████', '⬓█⬓█']
+inks    = ['GGmm', 'GkkG', 'GGmm', 'mmmm']
+grounds = ['    ', ' GG ', '    ', '    ']

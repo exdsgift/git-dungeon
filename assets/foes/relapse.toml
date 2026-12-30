@@ -1,0 +1,11 @@
+name = "Relapse"
+ink = "wine"
+
+[[pose]]
+glyphs = ['◣▲ ▲◢', '▓◉█◉▓', ' ◥▼◤ ', ' ◢▤◣ ']
+inks   = ['ry yr', 'rgPgr', ' ryr ', ' rgr ']
+
+[[art]]
+at = [4, 8]
+glyphs = ["⟁       ⟁"]
+flicker = ["wine"]   # one ink alone keeps a flame still

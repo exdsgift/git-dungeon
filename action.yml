@@ -1,0 +1,121 @@
+name: git-dungeon
+description:
+  Draw your GitHub profile as a small retro exploration game that plays itself,
+  with other projects at each run, a looping GIF for a profile README.
+branding:
+  icon: map
+  color: orange
+
+inputs:
+  login:
+    description: Account whose public profile to read.
+    default: ${{ github.repository_owner }}
+  output-dir:
+    description:
+      Folder, relative to the workspace, that receives dungeon.gif, or the
+      pictures the configuration names, and dungeon.json. A dungeon.json already
+      there keeps every project in its place.
+    default: out
+  config:
+    description:
+      File that says what to show and how. Without it, dungeon.toml if there is
+      one.
+    default: ""
+  screens:
+    description:
+      Folder with screens of your own. Without it, the folder dungeon if there
+      is one.
+    default: ""
+  turn:
+    description:
+      Which game to draw, counting on and on: each one has the next projects. The
+      run number changes it at every run; a fixed number keeps the same ones.
+    default: ${{ github.run_number }}
+  token:
+    description:
+      Token for reading the account's public data. Keep the built-in token,
+      since the Action's process holds whatever token it is given and the
+      built-in one reaches only this repository, for this job.
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Download the git-dungeon release this Action belongs to
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+      run: |
+        version=$(grep -m1 '^version' "$GITHUB_ACTION_PATH/Cargo.toml" | cut -d'"' -f2)
+        # Written here rather than read from Cargo.toml, so a change to the crate's
+        # metadata cannot send the download, or its verification, anywhere else.
+        repository=exdsgift/git-dungeon
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64) target=x86_64-unknown-linux-musl ;;
+          Linux-ARM64) target=aarch64-unknown-linux-musl ;;
+          macOS-X64) target=x86_64-apple-darwin ;;
+          macOS-ARM64) target=aarch64-apple-darwin ;;
+          Windows-X64) target=x86_64-pc-windows-msvc ;;
+          *)
+            echo "git-dungeon has no build for $RUNNER_OS $RUNNER_ARCH; use ubuntu-latest" >&2
+            exit 1
+            ;;
+        esac
+        if [ "$RUNNER_OS" = Windows ]; then
+          archive="git-dungeon-$version-$target.zip"
+        else
+          archive="git-dungeon-$version-$target.tar.gz"
+        fi
+        install_dir="$RUNNER_TEMP/git-dungeon"
+        mkdir -p "$install_dir"
+        if ! gh release download "v$version" --repo "$repository" --dir "$install_dir" \
+            --pattern "$archive" --pattern "$archive.sigstore.json"; then
+          echo "release v$version has no asset $archive; reference the Action at a release tag" >&2
+          exit 1
+        fi
+        cd "$install_dir"
+        # The attestation proves this repository's release workflow built the
+        # archive from the version's tag on a GitHub-hosted runner, and that the
+        # archive is intact. Its signature, not where the bundle came from, is what
+        # is trusted, and reading it from disk needs neither the attestation API
+        # nor any token permission.
+        if ! gh attestation verify "$archive" --bundle "$archive.sigstore.json" --repo "$repository" \
+            --signer-workflow "$repository/.github/workflows/release.yml" \
+            --source-ref "refs/tags/v$version" --deny-self-hosted-runners > /dev/null; then
+          echo "could not verify that $archive was built by $repository's release workflow from v$version; not running it" >&2
+          exit 1
+        fi
+        case "$archive" in
+          # Windows runners ship 7-Zip; unzip is no longer in their Git Bash.
+          *.zip)
+            if command -v unzip > /dev/null; then
+              unzip -q "$archive"
+            else
+              7z x -y "$archive" > /dev/null
+            fi
+            ;;
+          *) tar -xzf "$archive" ;;
+        esac
+        echo "$install_dir/git-dungeon-$version-$target" >> "$GITHUB_PATH"
+    - name: Read the profile and draw the game of this turn
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        DUNGEON_LOGIN: ${{ inputs.login }}
+        DUNGEON_OUTPUT_DIR: ${{ inputs.output-dir }}
+        DUNGEON_CONFIG: ${{ inputs.config }}
+        DUNGEON_SCREENS: ${{ inputs.screens }}
+        DUNGEON_TURN: ${{ inputs.turn }}
+      run: |
+        # A file or folder given by hand must exist, so only what was set is passed on.
+        options=()
+        if [ -n "$DUNGEON_CONFIG" ]; then options+=(--config "$DUNGEON_CONFIG"); fi
+        if [ -n "$DUNGEON_SCREENS" ]; then options+=(--screens "$DUNGEON_SCREENS"); fi
+        report=$(git-dungeon "$DUNGEON_LOGIN" --output-dir "$DUNGEON_OUTPUT_DIR" \
+          --turn "$DUNGEON_TURN" "${options[@]}")
+        echo "$report" | tee -a "$GITHUB_STEP_SUMMARY"
+        # Nothing to show is no failure, but it leaves the profile without a new picture.
+        # The report has a line for each one drawn; the folder may hold older ones.
+        if ! grep -q '^- `' <<< "$report"; then
+          echo "::warning title=git-dungeon drew no picture::The public profile of $DUNGEON_LOGIN has no data for the screens asked for. Add title to show in dungeon.toml; that one can always be drawn"
+        fi

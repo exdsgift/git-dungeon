@@ -1,0 +1,19 @@
+name = "Flaky"
+ink = "ice"
+every = 14
+
+[[pose]]
+glyphs  = ['◢█◣', '•█•', '▓██', '▼ ▼']
+inks    = ['bee', 'kek', 'bee', 'b e']
+grounds = ['   ', 'b e', '   ', '   ']
+
+# Now and then its light goes out.
+[[pose]]
+glyphs  = ['◢█◣', '•█•', '▓██', '▼ ▼']
+inks    = ['ndd', 'PdP', 'ndd', 'n d']
+grounds = ['   ', 'n d', '   ', '   ']
+
+[[pose]]
+glyphs  = ['◢█◣', '•█•', '▓██', '▼ ▼']
+inks    = ['bee', 'kek', 'bee', 'b e']
+grounds = ['   ', 'b e', '   ', '   ']

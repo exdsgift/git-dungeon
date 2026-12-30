@@ -1,0 +1,198 @@
+# Configuration
+
+Without a file of yours everything is automatic. To change something, put a file named `dungeon.toml` in
+the root of your profile repository, beside `README.md`, with only the lines you need. The workflow runs
+when that file changes on the main branch.
+
+- [dungeon.toml](#dungeontoml)
+- [The script of a game](#the-script-of-a-game)
+- [More pictures](#more-pictures)
+- [Which agents](#which-agents)
+- [How a project gets its place](#how-a-project-gets-its-place)
+- [In the workflow](#in-the-workflow)
+- [On the command line](#on-the-command-line)
+- [What is read](#what-is-read)
+- [When something is wrong](#when-something-is-wrong)
+
+## dungeon.toml
+
+This one has every key. `octo-hero/lantern` stands for a project of yours:
+
+```toml dungeon.toml
+show = ["title", "party", "project", "fight", "project", "spells", "chart"]
+projects = ["octo-hero/lantern", "auto"]
+agents = "auto, codex, cursor"
+hero = { glyph = "⚇", ink = "green" }
+skip_languages = ["Jupyter Notebook", "HTML"]
+
+[places]
+"octo-hero/lantern" = "tower"
+
+[languages]
+Zig = { glyph = "⟁", ink = "gold" }
+"C#" = { glyph = "♣", ink = "violet" }
+
+[[picture]]
+file = "dungeon.gif"
+
+[[picture]]
+file = "dungeon-2.gif"
+show = ["chart"]
+```
+
+| Key              | Without it                                           | What it says                                                                                                                                 |
+| ---------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `show`           | as above                                             | The [script of a game](#the-script-of-a-game)                                                                                                |
+| `projects`       | `["auto"]`                                           | Up to six public projects, as `owner/name`, also of others. `"auto"` fills what is left with those you committed to most in the last 90 days |
+| `agents`         | `"auto"`                                             | Your party, separated by commas; see [Which agents](#which-agents)                                                                           |
+| `hero`           | `⚇` in green                                         | You: one of the [characters](screen-files.md#characters) and one of the [colours](screen-files.md#colours)                                   |
+| `skip_languages` | `["Jupyter Notebook", "HTML"]`                       | Languages that do not count. Your list takes the place of this one; `[]` counts them all                                                     |
+| `[places]`       | [the program chooses](#how-a-project-gets-its-place) | The place of a project                                                                                                                       |
+| `[languages]`    | an icon for the common ones, a cross for the rest    | The icon of a language: a character and a colour                                                                                             |
+| `[[picture]]`    | one, `dungeon.gif`                                   | A picture, once for each; see [More pictures](#more-pictures)                                                                                |
+
+What follows `[places]`, `[languages]` or `[[picture]]` belongs to it, so keep the other keys above them. A
+name with spaces or signs, such as `"C#"`, goes between quotes.
+
+## The script of a game
+
+`show` lists the screens of a game, in their order:
+
+| Name             | What it shows                                                                                       |
+| ---------------- | --------------------------------------------------------------------------------------------------- |
+| `title`          | You and your first three agents by the fire                                                         |
+| `party`          | Three of your agents, with their hearts and the pull requests merged; the next three in the next game. `Lv` is your level: the contributions of the last year, divided by 100 |
+| `project`        | Your next project: its place from above, then its room. A skull is an open issue, as far as there is room for them. The small map in the corner of the room tells which project it is |
+| `place`, `room`  | Your next project, only from above or only in its room                                              |
+| `fight`          | Your last seven days against the foe of the week                                                    |
+| `spells`         | Your four languages                                                                                 |
+| `chart`          | Your last eight weeks on a map. On the left, for the last seven days: how many you were active, and the pull requests merged. Below, the open issues of the projects shown |
+| `places/tower`   | One place, with the project that has it; `rooms/tower` is its room                                  |
+| a list of yours  | By the name of its [file](screen-files.md)                                                          |
+
+Each `project`, `place` or `room` takes the next one of your projects. The game of the day after goes on
+from there, and after the last project comes the first. A screen without data is left out.
+
+One name alone, as in `show = ["chart"]`, makes a picture of that screen only.
+
+A longer game is a heavier picture: about 3 MB with two projects, and twice that with six.
+
+## More pictures
+
+Each `[[picture]]` is a game of its own. `file` is its name; its screens are those of its own `show`, or
+else of the one at the top. Add them all to your `README.md`, with their names at the end of the address:
+
+```html
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LOGIN/LOGIN/dungeon/dungeon.gif" width="320" alt="My GitHub as a dungeon">
+  <img src="https://raw.githubusercontent.com/LOGIN/LOGIN/dungeon/dungeon-2.gif" width="320" alt="My last eight weeks on a map">
+</p>
+```
+
+## Which agents
+
+`auto` finds the agents that signed your public pull requests since 2023: a co-author trailer, the link one
+adds to a description, the name it gives a branch, or a review by its bot. A pull request that only
+mentions an agent does not count. The one found most comes first.
+
+Name agents to add them or to choose them all yourself: `"auto, codex"`, or `"claude, codex"`. There are 27:
+
+> aider, amp, antigravity, claude, cline, codex, copilot, cursor, devin, droid, gemini, goose, grok, jules,
+> junie, kilocode, kimi, kiro, mistral, opencode, openhands, pi, qwen, replit, roocode, trae, windsurf
+
+Cline leaves no signature, and Kilo Code and Windsurf only sign reviews, so name them if you use them.
+
+## How a project gets its place
+
+If `dungeon.toml` names a place for it under `[places]`, it has that one. Otherwise it gets the place that
+the fewest of your projects have, and keeps it from then on, even if it leaves the six and comes back. What
+each one has is written under `places` in `dungeon.json`, beside the picture on the `dungeon` branch: if you
+delete the branch, the places are given out again.
+
+The room of a project is the one with the name of its place. A place of yours without a room borrows a
+shipped one, always the same for that project.
+
+## In the workflow
+
+You rarely need these. They go under `with:`, below the line that calls the Action:
+
+```yaml
+- uses: exdsgift/git-dungeon@v0
+  with:
+    turn: 3
+```
+
+| Input     | Default              | What it does                                                    |
+| --------- | -------------------- | --------------------------------------------------------------- |
+| `login`   | the repository owner | The account to read                                             |
+| `config`  | `dungeon.toml`       | The configuration, if it has another name                       |
+| `screens` | `dungeon`            | The folder of your own screens, if it has another name          |
+| `turn`    | the run's number     | Which game to play, counted from 0; a fixed number keeps one    |
+| `token`   | the built-in token   | Keep the default; see [What is read](#what-is-read)             |
+
+With another `config` or `screens`, change the names under `paths:` too, or the workflow will not run when
+you push them. There is also `output-dir`, for a workflow of your own: the other steps of this one look for
+the pictures in `out`.
+
+## On the command line
+
+Take a binary from the [releases page](https://github.com/exdsgift/git-dungeon/releases), or build one with
+Rust at or above the `rust-version` in [Cargo.toml](../Cargo.toml). Reading a profile takes the
+[GitHub CLI](https://cli.github.com), authenticated: it uses your own token, so your contributions may be
+more than the workflow counts.
+
+```sh
+# Read a profile and play its first game:
+git-dungeon LOGIN --output-dir out
+# Play another one from out/dungeon.json, without the network:
+git-dungeon --output-dir out --turn 1
+# Draw one screen by its name, with an invented profile:
+git-dungeon --example --screen tower --output-dir out
+```
+
+| Option             | What it does                                                                                               |
+| ------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `LOGIN`            | The account to read. It comes first; without it the program draws again what it read last                  |
+| `--output-dir DIR` | The folder that receives the pictures and `dungeon.json`. Always needed                                    |
+| `--turn N`         | Which game to play, counted from 0, the default                                                            |
+| `--screen NAME`    | One screen alone: `title`, `party`, `chart`, a place as `tower`, its room as `rooms/tower`, a foe as `bug`. Only `project` is two: its place, then its room |
+| `--example`        | An invented profile instead of yours                                                                       |
+| `--config FILE`    | The configuration, if it is not `dungeon.toml`                                                             |
+| `--screens FOLDER` | Your own screens, if they are not in `dungeon`                                                             |
+
+In a folder with the `dungeon.json` of a real profile, `--example` leaves that file as it is and replaces
+the picture. Draw again without `--example` to have yours back.
+
+## What is read
+
+Only public data, through the GitHub CLI:
+
+- the year your account was created and the contribution calendar of the last year, as anyone sees them on
+  your profile;
+- the public repositories you committed to in the last 90 days, and those you name: stars, open issues, main
+  language;
+- your own public repositories, without forks: stars and languages;
+- your public pull requests since 2023: descriptions, commit messages, branch names and reviewers, to find
+  the agents, and the dates of the merges.
+
+Names, numbers and dates are kept, in `dungeon.json`, which is as public as the picture. No text of a pull
+request is.
+
+The workflow's own token is enough, and the one to keep. It sees what anyone sees, and works for that run
+alone. With a personal token GitHub may count private contributions that you chose not to show, and the
+program would hold a key to all that the token opens.
+
+## When something is wrong
+
+- **You already had a branch named `dungeon`.** The workflow stops rather than replace it, and says so.
+  Rename that branch, or delete it if you do not need it, and run the workflow again: Actions, git-dungeon, Run
+  workflow.
+- **A file of yours has a mistake.** The run stops and tells the file, the line or the key, and what to do.
+  Until you fix it, the last picture stays.
+- **There was nothing to draw.** `show` names only screens that your profile has no data for, such as `party`
+  when no agent was found. The last picture stays, if there is one. Add another screen, such as `title`.
+- **It shows the old one.** GitHub keeps a picture for a few minutes after it changes.
+- **It stopped changing.** GitHub turns off the daily runs of a repository where nothing happens for 60 days.
+  The Actions tab says so, and has a button to turn them on again.
+- **Your agent cannot push the workflow.** The GitHub CLI needs leave to change workflows:
+  `gh auth refresh -h github.com -s workflow`.

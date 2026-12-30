@@ -1,0 +1,58 @@
+kind = "fight"
+
+[[art]]
+at = [1, 4]
+glyphs = [
+  "⋱╲ ──    ── ╱⋰",
+  "│ │        │ │",
+  "│🮏│        │ │",
+  "│🮎          🝚│",
+  "│🮎 ∙•        │",
+  " 🮎            ",
+  "  🭈🭆🮎▔▔🮎▔▔🭑🬽  ",
+  "🭈🭆██▒▒▒▒▒▒██🭑🬽",
+  "│       │    │",
+  "│       │    │",
+  "│       │    │",
+]
+inks = [
+  "nn nn    nn nn",
+  "n n        n n",
+  "nnn        n n",
+  "nn          nn",
+  "nn dd        n",
+  " n            ",
+  "  aaddddddaa  ",
+  "aaaaddddddaaaa",
+  "a       a    a",
+  "a       a    a",
+  "a       a    a",
+]
+grounds = [
+  "              ",
+  "              ",
+  "              ",
+  "              ",
+  "              ",
+  "              ",
+  "              ",
+  "    aaaaaa    ",
+  "              ",
+  "              ",
+  "              ",
+]
+
+# A pebble that grows every other day: a day lasts 10 moments.
+[[art]]
+at = [11, 8]
+glyphs = ["∙"]
+ink = "dusk"
+every = 10
+beat = [1, 2]
+
+[[art]]
+at = [11, 8]
+glyphs = ["•"]
+ink = "dusk"
+every = 10
+beat = [2, 2]

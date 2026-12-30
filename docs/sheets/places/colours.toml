@@ -1,0 +1,54 @@
+# Draws docs/colours.gif, from the root of the repository:
+#   git-dungeon --example --screen colours --screens docs/sheets --output-dir out
+kind = "place"
+title = ""
+floor = "black"
+trees = ["black"]
+seed = 1
+map = """
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+"""
+
+[[art]]
+at = [1, 2]
+glyphs = [
+  '█black █mauve ',
+  '█pine  █wood  ',
+  '█navy  █wine  ',
+  '█olive █pink  ',
+  '█ink   █gold  ',
+  '█dusk  █cream ',
+  '█ash   █indigo',
+  '█teal  █blue  ',
+  '█moss  █violet',
+  '█stone █green ',
+  '█clay  █ice   ',
+  '█khaki █white ',
+]
+inks = [
+  'kyyyyy uyyyyy ',
+  'pyyyy  wyyyy  ',
+  'nyyyy  ryyyy  ',
+  'oyyyyy Pyyyy  ',
+  'iyyy   gyyyy  ',
+  'dyyyy  yyyyyy ',
+  'ayyy   Iyyyyyy',
+  'tyyyy  byyyy  ',
+  'myyyy  vyyyyyy',
+  'syyyyy Gyyyyy ',
+  'cyyyy  eyyy   ',
+  'hyyyyy Wyyyyy ',
+]

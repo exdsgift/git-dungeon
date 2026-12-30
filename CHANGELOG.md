@@ -1,0 +1,34 @@
+# Changelog
+
+All notable changes to git-dungeon are recorded here, following
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-30
+
+### Added
+
+- A GitHub profile as a small retro exploration game that plays itself, in a GIF
+  that loops: some three quarters of a minute in which each screen dissolves into the
+  next. Two of your projects are in each game, and the next two in the next one.
+- The screens, drawn with the glyphs of a font on a phosphor screen: the title by the
+  fire, a project from above and from inside, the party of coding agents, the
+  languages as spells, the last eight weeks as a map, and the last seven days as a
+  fight. One without data is left out.
+- Six places and their rooms, with a skull for each open issue. A project keeps its
+  place from one run to the next.
+- 27 coding agents, each with a portrait of its own, and ten foes, a new one each
+  week.
+- An optional `dungeon.toml` that says which screens, projects, agents and places to
+  show, in one picture or several.
+- Screens of your own as text files in the folder `dungeon`, with errors that say
+  what to do. A picture in them may move and change its colours.
+- The `git-dungeon` command, which reads a profile through the GitHub CLI, draws it
+  again without the network, or draws an invented one to try a screen.
+- A GitHub Action, and a workflow to copy that draws the next game every day and
+  publishes it on a branch of its own, so the profile's history does not grow.
+
+[Unreleased]: https://github.com/exdsgift/git-dungeon/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/exdsgift/git-dungeon/releases/tag/v0.1.0

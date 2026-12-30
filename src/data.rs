@@ -1,0 +1,275 @@
+//! The snapshot of a profile's data that every drawing starts from.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+const DAYS_FROM_YEAR_ZERO_TO_EPOCH: i64 = 719_468;
+const DAYS_PER_ERA: i64 = 146_097;
+
+/// Everything read about a profile on one day. Kept between runs, so that each project keeps its
+/// place.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Snapshot {
+    pub login: String,
+    /// The day the data was read, as `YYYY-MM-DD`.
+    pub collected: String,
+    /// The year the account was created.
+    pub created: u16,
+    pub stars: u32,
+    /// The contribution calendar of the last year, oldest first.
+    pub days: Vec<Day>,
+    /// The projects shown, in the order they are shown.
+    pub repos: Vec<Repo>,
+    pub languages: Vec<Language>,
+    pub agents: Vec<Usage>,
+    /// Pull requests merged in the last seven days.
+    pub merged_week: u32,
+    /// The place of each project, by its name. Projects no longer shown stay, to get theirs back.
+    #[serde(default)]
+    pub places: BTreeMap<String, String>,
+}
+
+/// One day of the contribution calendar.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Day {
+    pub date: String,
+    /// 0 is Sunday.
+    pub weekday: u8,
+    pub count: u32,
+}
+
+/// A project the person contributes to.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Repo {
+    /// As `owner/name`.
+    pub name: String,
+    pub language: Option<String>,
+    pub stars: u32,
+    /// Open issues.
+    pub issues: u32,
+    /// The person's recent commits.
+    pub commits: u32,
+}
+
+/// How much code the person's repositories hold in one language.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Language {
+    pub name: String,
+    pub bytes: u64,
+}
+
+/// One agent's part in the pull requests.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Usage {
+    /// The agent's id.
+    pub agent: String,
+    /// The pull requests it signed, or whose commits or reviews it signed.
+    pub pull_requests: u32,
+    /// How many of those were merged.
+    pub merged: u32,
+}
+
+impl Snapshot {
+    /// A hundredth of the year's contributions, from 1 to 99.
+    pub fn level(&self) -> u32 {
+        let total: u32 = self.days.iter().map(|day| day.count).sum();
+        (total / 100).clamp(1, 99)
+    }
+
+    /// The last seven days, or all of them when there are fewer.
+    pub fn week(&self) -> &[Day] {
+        &self.days[self.days.len().saturating_sub(7)..]
+    }
+
+    /// An invented profile, to draw without reading GitHub.
+    pub fn example() -> Snapshot {
+        serde_json::from_str(include_str!("../assets/example.json"))
+            .expect("assets/example.json is a snapshot")
+    }
+
+    /// Gives every project shown a place: the one `fixed` for it, else the one it had if it is
+    /// still in `places`, else the one fewest projects shown have, the first by name on a tie.
+    pub fn assign(&mut self, places: &[&str], fixed: &BTreeMap<String, String>) {
+        // The settled projects come first, so that a new one sees all the places taken.
+        let mut used = Vec::new();
+        let mut unsettled = Vec::new();
+        for repo in &self.repos {
+            let kept = self.places.get(&repo.name);
+            let kept = kept.filter(|kept| places.contains(&kept.as_str()));
+            match fixed.get(&repo.name).or(kept).cloned() {
+                Some(place) => {
+                    used.push(place.clone());
+                    self.places.insert(repo.name.clone(), place);
+                }
+                None => unsettled.push(&repo.name),
+            }
+        }
+        for name in unsettled {
+            let uses = |place: &str| used.iter().filter(|used| *used == place).count();
+            let least = places.iter().min_by_key(|&&place| (uses(place), place));
+            if let Some(&place) = least {
+                used.push(place.to_owned());
+                self.places.insert(name.clone(), place.to_owned());
+            }
+        }
+    }
+}
+
+/// The days from 1970-01-01 to a `YYYY-MM-DD` date, or `None` when it is no date.
+pub fn day_number(date: &str) -> Option<i64> {
+    // The length keeps the numbers small enough not to overflow.
+    if date.len() != 10 {
+        return None;
+    }
+    let mut parts = date.split('-').map(|part| part.parse::<i64>().ok());
+    let (year, month, day) = (parts.next()??, parts.next()??, parts.next()??);
+    let year = year - i64::from(month <= 2);
+    let yoe = year.rem_euclid(400);
+    let doy = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let doe = 365 * yoe + yoe / 4 - yoe / 100 + doy;
+    let days = year.div_euclid(400) * DAYS_PER_ERA + doe - DAYS_FROM_YEAR_ZERO_TO_EPOCH;
+    // An impossible date, such as 30 February, comes back as another one.
+    (civil_date(days) == date).then_some(days)
+}
+
+/// The Gregorian date `days` after 1970-01-01, as `YYYY-MM-DD`. Years are counted from March, so
+/// that a leap day comes last.
+pub fn civil_date(days: i64) -> String {
+    let z = days + DAYS_FROM_YEAR_ZERO_TO_EPOCH;
+    let era = z.div_euclid(DAYS_PER_ERA);
+    let doe = z.rem_euclid(DAYS_PER_ERA);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = era * 400 + yoe + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|&(a, b)| (a.to_owned(), b.to_owned()))
+            .collect()
+    }
+
+    fn repo(name: &str) -> Repo {
+        Repo {
+            name: name.to_owned(),
+            language: None,
+            stars: 0,
+            issues: 0,
+            commits: 0,
+        }
+    }
+
+    fn showing(names: &[&str]) -> Snapshot {
+        Snapshot {
+            repos: names.iter().copied().map(repo).collect(),
+            places: BTreeMap::new(),
+            ..Snapshot::example()
+        }
+    }
+
+    const PLACES: [&str; 3] = ["arena", "hold", "tower"];
+
+    #[test]
+    fn the_level_is_a_hundredth_of_the_year() {
+        let mut snapshot = Snapshot::example();
+        for (count, level) in [(0, 1), (199, 1), (200, 2), (7902, 79), (50_000, 99)] {
+            snapshot.days.truncate(1);
+            snapshot.days[0].count = count;
+            assert_eq!(snapshot.level(), level, "{count} contributions");
+        }
+    }
+
+    #[test]
+    fn the_week_is_the_last_seven_days_or_all_there_are() {
+        let mut snapshot = Snapshot::example();
+        assert_eq!(snapshot.week(), &snapshot.days[snapshot.days.len() - 7..]);
+        snapshot.days.truncate(3);
+        assert_eq!(snapshot.week(), &snapshot.days[..]);
+    }
+
+    #[test]
+    fn a_project_keeps_its_place_and_a_new_one_takes_the_least_used() {
+        let none = BTreeMap::new();
+        let mut snapshot = showing(&["a", "b", "c"]);
+        snapshot.places = map(&[("a", "hold")]);
+        snapshot.assign(&PLACES, &none);
+        let mut expected = map(&[("a", "hold"), ("b", "arena"), ("c", "tower")]);
+        assert_eq!(snapshot.places, expected);
+
+        snapshot.repos.push(repo("d"));
+        snapshot.assign(&PLACES, &none);
+        expected.insert("d".to_owned(), "arena".to_owned());
+        assert_eq!(snapshot.places, expected);
+
+        snapshot.assign(&PLACES, &none);
+        assert_eq!(snapshot.places, expected);
+
+        snapshot.assign(&PLACES, &map(&[("a", "tower")]));
+        expected.insert("a".to_owned(), "tower".to_owned());
+        assert_eq!(snapshot.places, expected);
+
+        snapshot.assign(&PLACES, &none);
+        assert_eq!(snapshot.places, expected);
+    }
+
+    #[test]
+    fn a_kept_place_counts_even_when_its_project_comes_later() {
+        let mut snapshot = showing(&["new", "old"]);
+        snapshot.places = map(&[("old", "arena"), ("gone", "hold")]);
+        snapshot.assign(&["tower", "hold", "arena"], &BTreeMap::new());
+        let expected = map(&[("new", "hold"), ("old", "arena"), ("gone", "hold")]);
+        assert_eq!(snapshot.places, expected);
+    }
+
+    #[test]
+    fn a_place_that_no_longer_exists_is_assigned_again() {
+        let mut snapshot = showing(&["a"]);
+        snapshot.places = map(&[("a", "swamp")]);
+        snapshot.assign(&PLACES, &BTreeMap::new());
+        assert_eq!(snapshot.places, map(&[("a", "arena")]));
+        snapshot.assign(&[], &BTreeMap::new());
+    }
+
+    #[test]
+    fn days_and_dates_agree() {
+        assert_eq!(day_number("1970-01-01"), Some(0));
+        assert_eq!(day_number("2026-12-30"), Some(20_817));
+        assert_eq!(civil_date(20_817), "2026-12-30");
+        assert_eq!(civil_date(day_number("2028-02-29").unwrap()), "2028-02-29");
+        for wrong in [
+            "boh",
+            "2026-02-30",
+            "2026-13-01",
+            "2026-1-5",
+            "1-1-99999999",
+        ] {
+            assert_eq!(day_number(wrong), None, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn the_example_is_complete() {
+        let snapshot = Snapshot::example();
+        assert_eq!(snapshot.repos.len(), 6);
+        assert!(snapshot.languages.len() >= 4);
+        assert!(snapshot.agents.len() >= 8);
+        assert!(snapshot.days.len() >= 365);
+        assert!(snapshot.week().iter().any(|day| day.count == 0));
+        assert_eq!(snapshot.days.last().unwrap().date, snapshot.collected);
+        let first = day_number(&snapshot.days[0].date).unwrap();
+        for (number, day) in (first..).zip(&snapshot.days) {
+            assert_eq!(day.date, civil_date(number));
+            // 1970-01-01 was a Thursday.
+            assert_eq!(i64::from(day.weekday), (number + 4) % 7, "{}", day.date);
+        }
+    }
+}

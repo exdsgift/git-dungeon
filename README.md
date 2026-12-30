@@ -1,0 +1,262 @@
+<h1 align="center">
+  <img src="docs/hero.gif" width="840" alt="git-dungeon, written as the walls of a keep by a lake: a chest, a fire and a skull live in its letters, and a small party walks by" />
+</h1>
+
+<p align="center">
+  <a href="https://github.com/exdsgift/git-dungeon/releases"><img src="https://img.shields.io/github/v/release/exdsgift/git-dungeon?style=flat-square&color=8957e5" alt="Latest release" /></a>
+  <a href="https://github.com/exdsgift/git-dungeon/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/exdsgift/git-dungeon/ci.yml?branch=main&style=flat-square" alt="CI status" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/exdsgift/git-dungeon?style=flat-square&color=6f92e8" alt="MIT license" /></a>
+</p>
+
+<p align="center">
+  <a href="#set-it-up">Set it up</a> ·
+  <a href="#let-your-coding-agent-do-it">Let your agent do it</a> ·
+  <a href="#what-is-what">What is what</a> ·
+  <a href="#places">Places</a> ·
+  <a href="#foes">Foes</a> ·
+  <a href="#make-it-yours">Make it yours</a>
+</p>
+
+git-dungeon turns your GitHub profile into a small dungeon game that plays itself. Your projects are
+places to explore, their open issues are skulls, the coding agents you work with are your party, and
+your week is a fight. Every day it plays a new game, with your next two projects.
+
+<p align="center">
+  <img src="docs/game.gif" width="320" alt="A game: a title by the fire, the party, a project seen from above, its room with a chest, a fight, another project, the spells and a map" />
+</p>
+
+## Set it up
+
+It takes a few minutes and no secret: the workflow's built-in token reads your public profile.
+
+1. **Open your profile repository**, the public one named after you, such as `octo-hero/octo-hero`.
+   If you have none, [create it](https://github.com/new) with a README.
+2. **Add the workflow.** Copy [examples/profile-workflow.yml](examples/profile-workflow.yml) into it as
+   `.github/workflows/git-dungeon.yml`. On github.com, choose Add file, Create new file, type that
+   whole path as the name, paste and commit.
+3. **Add the picture** to its `README.md`, where you want it, with your username in place of both
+   `LOGIN`:
+
+   ```html
+   <p align="center">
+     <img src="https://raw.githubusercontent.com/LOGIN/LOGIN/dungeon/dungeon.gif" width="320" alt="My GitHub as a dungeon">
+   </p>
+   ```
+
+4. **Push**, if you worked on your computer. The workflow runs at once, then every day. The game starts
+   when the first run ends, after a minute or two: your pull requests take a while to read.
+
+The picture lives on a branch of its own, `dungeon`, with a single commit that each run replaces, so
+your profile's history does not grow.
+
+### Let your coding agent do it
+
+<p align="center">
+  <img src="docs/chest.gif" width="420" alt="You call, Claude and Codex cross a room to a chest, and a star comes out of it" />
+</p>
+
+Paste this into Claude Code, Codex, Cursor or any agent that can use `git` and the
+[GitHub CLI](https://cli.github.com):
+
+```text
+Set up git-dungeon on my GitHub profile: https://github.com/exdsgift/git-dungeon
+
+1. Read its README, then ask me the questions under "What it will ask you", all
+   at once and with the defaults marked.
+2. Clone my profile repository, the public one named after my username. If it
+   does not exist, ask me before you create it.
+3. Copy examples/profile-workflow.yml into it as
+   .github/workflows/git-dungeon.yml, and add the picture to README.md where I
+   said, with my username in its address. Write a dungeon.toml only if my
+   answers need one. Change nothing else.
+4. Show me the diff, and push only after I say yes.
+5. Wait for the git-dungeon workflow to end, check that the dungeon branch holds
+   dungeon.gif, and give me the link to my profile. If the run failed, or warns
+   that it drew nothing, tell me why and what you suggest.
+```
+
+#### What it will ask you
+
+| Question                            | Default                                           | You could say                     | What it sets                         |
+| ----------------------------------- | ------------------------------------------------- | --------------------------------- | ------------------------------------ |
+| Which projects should be in it?     | the six you committed to most in the last 90 days | "Always show `octo-hero/lantern`" | `projects` in `dungeon.toml`         |
+| How long should a game be?          | two projects, about 45 seconds                    | "One project, I like it short"    | `show` in `dungeon.toml`             |
+| Which agents are in the party?      | those found in your pull requests                 | "Add Codex to them"               | `agents` in `dungeon.toml`           |
+| How often should it play a new one? | every day                                         | "Every Monday"                    | `cron: "50 0 * * 1"` in the workflow |
+| Where in your README, and how wide? | on top, centred, 320 pixels                       | "Under my bio"                    | the picture in `README.md`           |
+
+Answer "the defaults" to skip them all.
+
+### If the picture does not show
+
+- **The first run has not ended, or it failed.** The Actions tab of your profile repository says which,
+  and why.
+- **The address is wrong.** Both `LOGIN` in it are your username.
+- **You already had a branch named `dungeon`.** The workflow stops rather than replace it. Rename that
+  branch, then run it again: Actions, git-dungeon, Run workflow.
+
+There are [a few more cases](docs/configuration.md#when-something-is-wrong). Run it by hand also when you
+cannot wait for the next game.
+
+## What is what
+
+Woods and water are scenery. The rest stands for something real.
+
+<table>
+  <tr>
+    <td align="center" width="56"><img src="docs/glyphs/you.png" width="30" alt="" /></td>
+    <td><b>You.</b> Your level, <code>Lv</code>, is the contributions of the last year, divided by 100</td>
+    <td align="center" width="56"><img src="docs/glyphs/agent.png" width="30" alt="" /></td>
+    <td><b>Your party.</b> The coding agents that signed your pull requests</td>
+  </tr>
+  <tr>
+    <td align="center" width="56"><img src="docs/glyphs/skull.png" width="30" alt="" /></td>
+    <td><b>An open issue</b> of the project you are in</td>
+    <td align="center" width="56"><img src="docs/glyphs/heart.png" width="30" alt="" /></td>
+    <td><b>Friendship.</b> A heart at 1, 5, 20, 50 and 100 pull requests merged with an agent</td>
+  </tr>
+  <tr>
+    <td align="center" width="56"><img src="docs/glyphs/chest.png" width="30" alt="" /></td>
+    <td><b>A chest</b> in the room of each project</td>
+    <td align="center" width="56"><img src="docs/glyphs/dagger.png" width="30" alt="" /></td>
+    <td><b>Pull requests merged</b> with that agent</td>
+  </tr>
+  <tr>
+    <td align="center" width="56"><img src="docs/glyphs/star.png" width="30" alt="" /></td>
+    <td><b>A star</b> comes out of the chest, if the project has any</td>
+    <td align="center" width="56"><img src="docs/glyphs/spell.png" width="30" alt="" /></td>
+    <td><b>A spell</b> is one of the four languages you have most code in</td>
+  </tr>
+  <tr>
+    <td align="center" width="56"><img src="docs/glyphs/tree.png" width="30" alt="" /></td>
+    <td><b>A day on the map.</b> The more you did, the taller what grows there</td>
+    <td align="center" width="56"><img src="docs/glyphs/bug.png" width="30" alt="" /></td>
+    <td><b>The foe of the week.</b> Each of your last seven days strikes it with its contributions</td>
+  </tr>
+</table>
+
+## Places
+
+Every project gets one of these, and keeps it. You see it from above, then the party goes in.
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/places/hold.png" width="260" alt="A stone keep in the woods, with a gate and a lake" /><br /><code>hold</code></td>
+    <td align="center"><img src="docs/places/arena.png" width="260" alt="A round arena with two banners" /><br /><code>arena</code></td>
+    <td align="center"><img src="docs/places/ruins.png" width="260" alt="Broken walls in a thick wood" /><br /><code>ruins</code></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/places/tower.png" width="260" alt="A tower on an island" /><br /><code>tower</code></td>
+    <td align="center"><img src="docs/places/garden.png" width="260" alt="A red pavilion, two ponds with a bridge and a gate" /><br /><code>garden</code></td>
+    <td align="center"><img src="docs/places/cells.png" width="260" alt="Three round green enclosures with an eye in each" /><br /><code>cells</code></td>
+  </tr>
+</table>
+
+### Draw your own
+
+A place is a text file. You draw its map with letters, and the shadows, the waves and the shape of the
+walls come by themselves. This is the whole map of `tower`:
+
+<table>
+  <tr>
+    <td>
+<pre>
+~~~~~~~~~~~~~~
+~~~~tttt~~~~~~
+~~tt....tt~~~~
+~tt.#####.t~~~
+~t..##D##.tt~~
+~t!.#,c,#.!t~~
+~t..#,,,#..t~~
+~tt.##,##f.t~~
+~~t...:..o.~~~
+~~~t..@.&amp;t~~~~
+~~~~~~=..~~~~~
+~~~~~~=~~~~~~~
+ttt.&amp;.:..ttttt
+tttt..:.ttt.tt
+</pre>
+    </td>
+    <td><img src="docs/places/tower.png" width="320" alt="The tower on its island, drawn from the letters beside it" /></td>
+  </tr>
+</table>
+
+`~` is water, `t` a tree, `#` a wall, `&` an agent, `!` a skull, `@` you. Save yours in your profile
+repository as `dungeon/places/NAME.toml`, and give it to a project in the configuration: nothing to
+program, nothing to build. [Add a place](docs/add-a-place.md) takes you from an empty map to a harbour
+with a boat.
+
+## Foes
+
+<p align="center">
+  <img src="docs/foes.gif" width="840" alt="The ten foes: Legacy, Bug, Flaky, Overdue, Leak, Tangle, Depends, Relapse, Clash and Backlog" />
+</p>
+
+A new one comes every Monday. Its life is all you did in the last seven days, and each day takes its part;
+a day off is a rest. Legacy is the code nobody dares to touch, Flaky goes dark now and then, and Backlog
+eats everything.
+
+## Your party
+
+<p align="center">
+  <img src="docs/agents.gif" width="840" alt="You and the 27 agents, each with its name" />
+</p>
+
+The agents found in your public pull requests join by themselves. You can also
+[name them](docs/configuration.md#which-agents): `agents = "auto, codex"` adds Codex to the ones found.
+
+## Make it yours
+
+Put a file named `dungeon.toml` beside your profile's `README.md`, with only the lines you need. Here
+`octo-hero/lantern` stands for a project of yours:
+
+```toml dungeon.toml
+show = ["title", "project", "fight", "project", "chart"]
+projects = ["octo-hero/lantern", "auto"]
+agents = "auto, codex"
+hero = { glyph = "⚉", ink = "pink" }
+
+[places]
+"octo-hero/lantern" = "tower"
+```
+
+`show` is the script of the game: its screens, in order. Each `project` is the next one of yours, first
+its place and then its room. Without yours, it is `title`, `party`, `project`, `fight`, `project`,
+`spells`, `chart`.
+
+| `show`                                        | What you get                               |
+| --------------------------------------------- | ------------------------------------------ |
+| `["title", "project", "fight"]`               | A short game, one project a day            |
+| `["project", "project", "project"]`           | Only exploring, three projects a day       |
+| `["party", "spells"]`                         | You and your friends, no dungeon           |
+| `["chart"]`                                   | One screen alone: your last eight weeks    |
+
+[Configuration](docs/configuration.md) explains every key, how to show several pictures side by side, the
+options of the workflow and the command line. [Screen files](docs/screen-files.md) tells how to write rooms, foes and
+lists of your own.
+
+## What it reads
+
+Only what anyone can see on your profile: projects, stars, issues, languages, contributions and your
+public pull requests. No private repository, no secret, and no text of a pull request is kept:
+[what is read, in detail](docs/configuration.md#what-is-read).
+
+## Credits
+
+The font and the colours are those of [DUNGEON.mode](https://datagoblin.itch.io/dungeonmode) by
+datagoblin, released under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). The names of agents
+and languages belong to their owners, who have no part in this project.
+
+It has two siblings: [git-bots](https://github.com/exdsgift/git-bots), your coding agents as tiny pets,
+and [git-cells](https://github.com/exdsgift/git-cells), the projects you contribute to as a colony of
+cells.
+
+## Author
+
+**Gabriele Durante**
+
+- GitHub: [@exdsgift](https://github.com/exdsgift)
+
+## License
+
+MIT. See [LICENSE](LICENSE).

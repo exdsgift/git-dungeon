@@ -1,0 +1,59 @@
+kind = "title"
+floor = "dusk"                   # the light of the fire on the ground
+trees = ["ink", "dusk", "moss", "olive", "ink", "dusk"]   # name an ink twice to see more of it
+seed = 849682                    # the same seed grows the same wood
+map = """
+nnnnnnnnnnnnnn
+nnnnnnnnnnnnnn
+nnnnnnnnnnnnnn
+nnnnnnnnnnnnnn
+ttttnnnnnntttt
+tt..........tt
+t........&...t
+t..@..f......t
+......o...&...
+t...&........t
+t............t
+tt..........tt
+nnnnnnnnnnnnnn
+nnnnnnnnnnnnnn
+"""
+
+[things]
+f = { glyph = "⟁", ink = "cream", flicker = ["gold", "cream", "pink", "cream"] }
+o = { glyph = "∵", ink = "wood" }
+n = { glyph = " ", ink = "black" }   # the night, where there is nothing
+
+[[art]]
+at = [1, 1]
+glyphs = [
+  " ∙      ∙ ∙   ",
+  "          ∙∙  ",
+  "  ──────────  ",
+  " ∙    ∙ ∙ ∙∙  ",
+]
+inks = [
+  " i      n n   ",
+  "          dn  ",
+  "  nnnnnnnnnn  ",
+  " n    i d id  ",
+]
+
+[[text]]
+at = [8, 2]
+center = true
+ink = "cream"
+say = "{login}"
+shine = true
+
+[[text]]
+at = [2, 13]
+ink = "gold"
+say = "►"
+blink = "black"
+
+[[text]]
+at = [4, 13]
+ink = "cream"
+say = "press start"
+blink = "stone"

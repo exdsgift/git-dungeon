@@ -1,0 +1,30 @@
+kind = "room"
+title = "{repo.name}"
+count = "{repo.stars}"
+sign = "★"
+floor = "navy"
+seed = 30631
+path = [[10, 1], [10, 7], [1, 7]]   # the points the party walks between, as column and row
+chest = [8, 10]                     # the party stops where it is nearest
+map = """
+>>>>>>>>#..#>>
+>>>>>>>>#..#>>
+>>>>>####..###
+>>>>>#h!....f#
+######.....!e#
+......,,,,...#
+......,,,,..x#
+######.......#
+>>>>>#...#####
+>>>>>#...#>>>>
+>>>>>#####>>>>
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+>>>>>>>>>>>>>>
+"""
+
+[things]
+h = { glyph = "⛨", ink = "khaki" }
+f = { glyph = "⟁", ink = "cream" }
+e = { glyph = "∵", ink = "wood" }
+x = { glyph = "⊡", ink = "clay" }

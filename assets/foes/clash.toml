@@ -1,0 +1,16 @@
+name = "Clash"
+ink = "green"
+
+[[pose]]
+glyphs = ['◢◣ ◢◣', '◉█ █◉', ' █ █ ', ' ╚✕╝ ']
+inks   = ['vv GG', 'gv Gg', ' v G ', ' vgG ']
+
+[[art]]
+at = [4, 5]
+glyphs = ["∘"]
+ink = "navy"
+
+[[art]]
+at = [3, 8]
+glyphs = ['"        "']
+inks = ["p        m"]

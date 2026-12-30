@@ -1,0 +1,11 @@
+name = "Backlog"
+ink = "gold"
+
+[[pose]]
+glyphs = ['◢▤█▤◣', '▼▼▼▼▼', ' ◉ ◉ ', '█▤█▤█']
+inks   = ['wwgww', 'yyyyy', ' g g ', 'wwgww']
+
+[[art]]
+at = [4, 5]
+glyphs = ["▥▥    ▥▥", "", "▥", "        ▥"]
+inks   = ["ii    dd", "", "d", "        i"]

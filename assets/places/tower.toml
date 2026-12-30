@@ -1,0 +1,29 @@
+kind = "place"
+title = "{repo.name}"
+count = "{repo.stars}"
+sign = "★"
+wall = ["clay", "wood", "ash"]   # its top, its front in the shade, its shadow on the floor
+floor = "navy"
+trees = ["ink", "dusk", "moss", "olive", "ink", "dusk"]   # name an ink twice to see more of it
+seed = 9075                      # the same seed grows the same wood
+map = """
+~~~~~~~~~~~~~~
+~~~~tttt~~~~~~
+~~tt....tt~~~~
+~tt.#####.t~~~
+~t..##D##.tt~~
+~t!.#,c,#.!t~~
+~t..#,,,#..t~~
+~tt.##,##f.t~~
+~~t...:..o.~~~
+~~~t..@.&t~~~~
+~~~~~~=..~~~~~
+~~~~~~=~~~~~~~
+ttt.&.:..ttttt
+tttt..:.ttt.tt
+"""
+
+[things]
+c = { glyph = "⧇", ink = "gold" }
+f = { glyph = "⟁", ink = "cream" }
+o = { glyph = "∵", ink = "wood" }

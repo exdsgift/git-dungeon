@@ -1,0 +1,16 @@
+name = "Overdue"
+ink = "mauve"
+
+[[pose]]
+glyphs = [' ▲ ⋱', '🭋☠🭀│', '◢▓◣│', '▼ ▼│']
+inks   = [' y e', 'uyuw', 'uduw', 'u dw']
+
+[[art]]
+at = [13, 5]
+glyphs = ["│"]
+ink = "navy"
+
+[[art]]
+at = [3, 8]
+glyphs = ["⌂        †"]
+ink = "navy"

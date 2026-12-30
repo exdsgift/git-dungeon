@@ -1,0 +1,74 @@
+# Copy into your profile repository as .github/workflows/git-dungeon.yml, then show
+# the picture in its README.md, with your login in place of LOGIN:
+# <img src="https://raw.githubusercontent.com/LOGIN/LOGIN/dungeon/dungeon.gif" width="320" alt="My GitHub as a dungeon">
+# The branch dungeon belongs to this workflow, which replaces it at each run. If you
+# already have a branch of that name, it stops and leaves yours alone.
+name: git-dungeon
+
+on:
+  schedule:
+    # In UTC. "50 0 * * *" is every day just after midnight, "50 0 * * 1" every Monday.
+    - cron: "50 0 * * *"
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/git-dungeon.yml, dungeon.toml, "dungeon/**"]
+
+permissions:
+  contents: write
+
+jobs:
+  dungeon:
+    # A push to another branch is work in progress, not the profile.
+    if: github.event_name != 'push' || github.ref_name == github.event.repository.default_branch
+    # Here and not above, so that a push that is skipped cancels no run that waits.
+    concurrency: git-dungeon
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Bring back what the last run published
+        shell: bash
+        run: |
+          # An out/ kept in this repository holds nothing of today.
+          rm -rf out
+          # The first time there is no branch. Any other trouble stops here, or the
+          # projects would move to new places without a word.
+          branch=$(git ls-remote origin refs/heads/dungeon)
+          if [ -z "$branch" ]; then
+            echo "There is no branch dungeon yet; every project gets a new place."
+            exit 0
+          fi
+          # Only a branch this workflow made may be replaced: a single commit, with a
+          # dungeon.json. Two commits are enough to tell.
+          git fetch --quiet --depth 2 origin refs/heads/dungeon
+          if [ "$(git rev-list --count FETCH_HEAD)" != 1 ] ||
+              ! git cat-file -e FETCH_HEAD:dungeon.json 2> /dev/null; then
+            echo "::error title=The branch dungeon is not from this workflow::It would be replaced, so nothing was done. Rename that branch, or delete it if you do not need it, and run this again"
+            exit 1
+          fi
+          # The last step adds to this index, so a picture that is not drawn this time
+          # stays where it is.
+          GIT_INDEX_FILE="$RUNNER_TEMP/git-dungeon-index" git read-tree FETCH_HEAD
+          mkdir out
+          git show FETCH_HEAD:dungeon.json > out/dungeon.json
+      # Each run draws a new game, with the next projects. Which screens it has, and how
+      # they look, is up to dungeon.toml and the folder dungeon in this repository, if
+      # you add them.
+      - uses: exdsgift/git-dungeon@v0
+      - name: Publish the picture on the branch dungeon
+        shell: bash
+        run: |
+          # Without a new picture the README keeps the one it has.
+          if [ -z "$(find out -iname '*.gif')" ]; then
+            echo "No picture was drawn; the branch dungeon stays as it is."
+            exit 0
+          fi
+          # One commit without a past takes the place of the last one, so there is no
+          # history to grow. The index of the first step, or a new one the first time,
+          # leaves the checkout as it is.
+          export GIT_INDEX_FILE="$RUNNER_TEMP/git-dungeon-index"
+          git --work-tree=out add --ignore-removal .
+          tree=$(git write-tree)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          commit=$(git commit-tree "$tree" -m "git-dungeon: draw the next game")
+          git push --quiet --force origin "$commit:refs/heads/dungeon"

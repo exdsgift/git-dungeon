@@ -1,0 +1,23 @@
+name = "Legacy"
+ink = "violet"
+
+[[pose]]
+glyphs = [' ♖ ', '🭋☠🭀', '╚═╝', '🭅✕🭐']
+inks   = [' g ', 'Iyv', 'IbI', 'Idv']
+
+# The flame it keeps in the air jumps with each day.
+[[art]]
+at = [11, 7]
+glyphs = ["⟁"]
+flicker = ["wine", "pink"]
+grounds = ["i"]
+every = 10
+beat = [1, 2]
+
+[[art]]
+at = [11, 6]
+glyphs = ["⟁"]
+flicker = ["wine", "pink"]
+grounds = ["i"]
+every = 10
+beat = [2, 2]
