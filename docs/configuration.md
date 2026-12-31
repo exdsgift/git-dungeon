@@ -116,8 +116,8 @@ delete the branch, the places are given out again.
 ## How a project gets its room
 
 The place stays, and the room inside changes. In each game each project has a new one, made for that person,
-project, day and turn: the same data and turn always give the same room. In one game out of seven it is one
-of the six shipped rooms instead.
+project, day and turn: the same data and turn always give the same room. About one room in seven is one of
+the six shipped ones instead: each project has its own turns for them, so a game may well show none.
 
 If your folder has a room with the name of the place, such as `dungeon/rooms/tower.toml`, the projects of
 that place always have that one. To see the room of a file, name it: `rooms/tower`. For a place of yours

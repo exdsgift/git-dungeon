@@ -718,7 +718,7 @@ fn rug((x, y): Cell, dice: &mut Dice) -> Cells {
 }
 
 /// Whether a room shows all there is to see: the whole way is open, feet included, from a door to the
-/// chest and out of the other; nothing stands on something else; there are two skulls at least; and
+/// chest, where the party stops below it, and out of the other; nothing stands on something else; there are two skulls at least; and
 /// the corner of the minimap is rock. Or else what is wrong.
 pub fn check(room: &Room) -> Result<(), String> {
     let map = &room.place.map;
@@ -764,6 +764,9 @@ pub fn check(room: &Room) -> Result<(), String> {
         must_be_open("the chest is blocked", cell)?;
         take("the chest is", cell)?;
     }
+    if visit.way[visit.stop] != (x, y + 2) {
+        return Err("the way does not stop below the chest".to_owned());
+    }
     let skulls = map.spots(Letter::Foe);
     if skulls.len() < 2 {
         return Err("fewer than two skulls".to_owned());
@@ -780,6 +783,7 @@ pub fn check(room: &Room) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::data::Snapshot;
+    use crate::kinds::check as whole;
     use crate::kinds::room::draw;
     use crate::kinds::tests::{HERO, pals, repo, scope};
     use crate::phosphor::{PICTURE, Screen};
@@ -835,6 +839,7 @@ mod tests {
             (with((11, 3), 'm'), "the chest is blocked at 11, 3"),
             (with((11, 5), '~'), "the chest is blocked at 11, 5"),
             (chest((11, 5)), "the chest is in the way at 11, 6"),
+            (chest((8, 9)), "the way does not stop below the chest"),
             (with((8, 5), 'm'), "a skull has no feet at 8, 5"),
             (with((9, 5), '!'), "a skull is in the way at 9, 6"),
         ] {
@@ -877,9 +882,6 @@ mod tests {
             assert_eq!(check(&room), Ok(()), "{seed}");
             let visit = visit(&room, 0);
             assert!(STEPS.contains(&visit.way.len()), "{seed}");
-            // The party stops right below the chest.
-            let (x, y) = visit.way[visit.stop];
-            assert_eq!((x, y - 2), room.chest, "{seed}");
             let seen = seen(&room);
             for letter in seen.chars() {
                 sum = (sum * 31 + i64::from(u32::from(letter))) % 1_000_000_007;
@@ -904,12 +906,16 @@ mod tests {
     }
 
     #[test]
-    fn rooms_have_every_shape_and_every_theme() {
+    fn rooms_have_every_shape_and_every_theme_and_are_drawn_whole() {
+        let (snapshot, repo) = (Snapshot::example(), repo("lantern", 3, 4));
         let (mut shapes, mut glyphs, mut wet, mut bridges) = (Vec::new(), BTreeSet::new(), 0, 0);
         for seed in 0..200 {
             let shape = SHAPES[Dice { seed, thrown: 0 }.throw(0, 5) as usize];
             shapes.push(shape);
             let room = room(seed).unwrap();
+            let visit = visit(&room, 3);
+            let scope = scope(&snapshot, &repo);
+            whole(&draw(&room, &visit, &scope, &pals(2), &HERO, 0, 6), &[]);
             glyphs.extend(room.place.things.values().map(|thing| thing.glyph));
             wet += usize::from(!room.place.map.cells(Letter::Water).is_empty());
             bridges += usize::from(!room.place.map.cells(Letter::Plank).is_empty());

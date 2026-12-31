@@ -132,7 +132,7 @@ fn place_of<'a>(repo: &Repo, library: &'a Library, snapshot: &'a Snapshot) -> &'
 }
 
 /// The room of a project, which has this place, in a game: one's own for the place whenever there is
-/// one, else one that nobody has seen, and in one game out of seven a shipped one.
+/// one, else one that nobody has seen. Each project, in its own turn out of seven, has a shipped one.
 fn next_room(
     project: usize,
     place: &str,
