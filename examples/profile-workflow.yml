@@ -15,6 +15,9 @@ on:
 
 permissions:
   contents: write
+  # To ask GitHub to keep this workflow on: it turns off scheduled ones after 60 days
+  # without activity in a repository. You may leave this out; each run then says so.
+  actions: write
 
 jobs:
   dungeon:
@@ -23,6 +26,9 @@ jobs:
     # Here and not above, so that a push that is skipped cancels no run that waits.
     concurrency: git-dungeon
     runs-on: ubuntu-latest
+    # A few minutes are enough; without a limit, a GitHub that never answers takes six
+    # hours.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - name: Bring back what the last run published

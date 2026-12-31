@@ -14,6 +14,20 @@ All notable changes to git-dungeon are recorded here, following
 - More rooms for the fight: a file in `fights/` with a name of its own is where the foes
   that say `arena = "its-name"` are fought. The others stay at the altar.
 - More titles: each file in `titles/` has its game, in the order of their names.
+- At each run the Action asks GitHub to keep the workflow on, as GitHub turns off
+  scheduled workflows after 60 days without activity in a repository. This takes a
+  permission: if you copied the example workflow before, add the line `actions: write`
+  under `permissions:`. Without it the run says so and goes on. A workflow that you
+  turn off by hand stays off. GitHub does not document whether this starts the 60
+  days again.
+- The example workflow gives up after 30 minutes, not after GitHub's six hours. In a
+  copy, add `timeout-minutes: 30` below `runs-on:`.
+
+### Changed
+
+- A passing trouble at GitHub or on the network no longer costs the day's picture: a
+  question that fails is asked up to three times, and so is the download of the
+  release. A wrong name, a refused token and a rate limit are still told at once.
 
 ## [0.1.0] - 2026-12-30
 
