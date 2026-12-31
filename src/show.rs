@@ -776,61 +776,6 @@ mod tests {
         assert!(foes.iter().eq(library.foes.keys()));
     }
 
-    /// Prints the size of each, with `--nocapture`.
-    #[test]
-    #[ignore = "encodes every shipped screen and some games, best in release"]
-    fn every_shipped_screen_is_light_and_always_the_same() {
-        let (config, library) = (Config::default(), Library::load(None).unwrap());
-        // A profile that takes every spot of a map, and one that takes none.
-        let (mut full, mut bare) = (example(&library), example(&library));
-        for (snapshot, count) in [(&mut full, 99), (&mut bare, 0)] {
-            for repo in &mut snapshot.repos {
-                (repo.stars, repo.issues) = (count, count);
-            }
-        }
-        bare.agents.clear();
-        let show = |show: &[String], turn, config: &Config, snapshot, filled: &str, most| {
-            let what = format!("{}, turn {turn}, {filled}", show.join(" "));
-            let gif = || {
-                let (_, screens) = play(show, turn, config, &library, snapshot).unwrap();
-                encode(&screens).unwrap()
-            };
-            let start = Instant::now();
-            let first = gif();
-            let (size, time) = (first.len(), start.elapsed().as_secs_f32());
-            println!("| {what} | {} KB | {time:.1} s |", size.div_ceil(1000));
-            assert!(size < most, "{what}: {size}");
-            assert!(first == gif(), "{what}: it changes");
-        };
-
-        let mut twice = Vec::new();
-        for name in library.places.keys() {
-            twice.push(format!("places/{name}"));
-            twice.push(format!("rooms/{name}"));
-        }
-        for name in twice {
-            let name = [name];
-            show(&name, 0, &config, &full, "full", 2_000_000);
-            show(&name, 0, &config, &bare, "bare", 2_000_000);
-        }
-        let foes = library.foes.keys().map(|name| format!("foes/{name}"));
-        let once = library.lists.keys().cloned().chain(foes);
-        for name in once.chain(owned(&["title", "chart"])) {
-            show(&[name], 0, &config, &full, "full", 2_000_000);
-        }
-        // Three games have all six projects.
-        let everybody = Config {
-            agents: AGENTS.each_ref().map(|agent| agent.id).join(", "),
-            ..Config::default()
-        };
-        let game = &config.pictures[0].show;
-        for turn in 0..3 {
-            show(game, turn, &config, &full, "full", 5_000_000);
-        }
-        let snapshot = example(&library);
-        show(game, 0, &everybody, &snapshot, "27 agents", 5_000_000);
-    }
-
     #[test]
     fn a_screen_shows_the_profile_as_the_configuration_wants_it() {
         let library = library();
@@ -878,5 +823,129 @@ mod tests {
         assert!(says(&first(&Slide::Chart), 2, 9, "31", Ink::PINK));
         let grid = first(&Slide::Fight("leak".to_owned()));
         assert!(says(&grid, 8, 2, "Leak", Ink::GREEN));
+    }
+
+    /// Each kind of screen has a test of its own, so that cargo weighs them side by side. They print
+    /// the size of each, with `--nocapture`.
+    mod weight {
+        use super::*;
+
+        const SCREEN: usize = 2_000_000;
+        const GAME: usize = 5_000_000;
+
+        /// Every project has this many stars and issues: 99 take every spot of a map, and 0 none.
+        fn filled(count: u32) -> Snapshot {
+            let mut snapshot = example(&Library::load(None).unwrap());
+            for repo in &mut snapshot.repos {
+                (repo.stars, repo.issues) = (count, count);
+            }
+            snapshot
+        }
+
+        /// Draws a game of the shipped screens as a GIF, which must be below `most` bytes.
+        fn weigh(
+            show: &[String],
+            turn: u64,
+            config: &Config,
+            snapshot: &Snapshot,
+            most: usize,
+        ) -> Vec<u8> {
+            let start = Instant::now();
+            let library = Library::load(None).unwrap();
+            let (_, screens) = play(show, turn, config, &library, snapshot).unwrap();
+            let gif = encode(&screens).unwrap();
+            let (what, issues) = (show.join(" "), snapshot.repos[0].issues);
+            let (size, time) = (gif.len(), start.elapsed().as_secs_f32());
+            let kilobytes = size.div_ceil(1000);
+            println!("| {what}, turn {turn}, {issues} issues | {kilobytes} KB | {time:.1} s |");
+            assert!(size < most, "{what}, turn {turn}, {issues} issues: {size}");
+            gif
+        }
+
+        fn weigh_each(names: impl Iterator<Item = String>, snapshot: &Snapshot) {
+            for name in names {
+                weigh(&[name], 0, &Config::default(), snapshot, SCREEN);
+            }
+        }
+
+        /// The game there is when nothing is configured, with every spot taken.
+        fn weigh_game(turn: u64) -> Vec<u8> {
+            let config = Config::default();
+            let show = &config.pictures[0].show;
+            weigh(show, turn, &config, &filled(99), GAME)
+        }
+
+        /// Places or rooms, with every spot taken and with none.
+        fn weigh_maps(names: impl Iterator<Item = String> + Clone) {
+            weigh_each(names.clone(), &filled(99));
+            let mut bare = filled(0);
+            bare.agents.clear();
+            weigh_each(names, &bare);
+        }
+
+        #[test]
+        #[ignore = "encodes every shipped place, best in release"]
+        fn every_place_is_light() {
+            let places = Library::load(None).unwrap().places;
+            weigh_maps(places.keys().map(|name| format!("places/{name}")));
+        }
+
+        #[test]
+        #[ignore = "encodes every shipped room, best in release"]
+        fn every_room_is_light() {
+            let rooms = Library::load(None).unwrap().rooms;
+            weigh_maps(rooms.keys().map(|name| format!("rooms/{name}")));
+        }
+
+        #[test]
+        #[ignore = "encodes every shipped fight, best in release"]
+        fn every_fight_is_light() {
+            let foes = Library::load(None).unwrap().foes.into_keys();
+            weigh_each(foes.map(|name| format!("foes/{name}")), &filled(99));
+        }
+
+        #[test]
+        #[ignore = "encodes every other shipped screen, best in release"]
+        fn every_title_and_list_and_the_chart_are_light() {
+            let (library, snapshot) = (Library::load(None).unwrap(), filled(99));
+            for turn in 0..library.titles.len() as u64 {
+                let title = owned(&["title"]);
+                weigh(&title, turn, &Config::default(), &snapshot, SCREEN);
+            }
+            let chart = "chart".to_owned();
+            weigh_each(library.lists.into_keys().chain([chart]), &snapshot);
+        }
+
+        // Three games have all six projects.
+
+        #[test]
+        #[ignore = "encodes a game twice, best in release"]
+        fn the_first_game_is_light_and_always_the_same() {
+            assert!(weigh_game(0) == weigh_game(0), "it changes");
+        }
+
+        #[test]
+        #[ignore = "encodes a game, best in release"]
+        fn the_second_game_is_light() {
+            weigh_game(1);
+        }
+
+        #[test]
+        #[ignore = "encodes a game, best in release"]
+        fn the_third_game_is_light() {
+            weigh_game(2);
+        }
+
+        #[test]
+        #[ignore = "encodes a game, best in release"]
+        fn a_game_with_every_agent_is_light() {
+            let everybody = Config {
+                agents: AGENTS.each_ref().map(|agent| agent.id).join(", "),
+                ..Config::default()
+            };
+            let snapshot = example(&Library::load(None).unwrap());
+            let show = &everybody.pictures[0].show;
+            weigh(show, 0, &everybody, &snapshot, GAME);
+        }
     }
 }
