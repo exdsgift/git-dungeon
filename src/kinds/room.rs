@@ -4,7 +4,7 @@ use super::{Hero, Scene};
 use crate::grid::Grid;
 use crate::paint;
 use crate::palette::Ink;
-use crate::screen::{Letter, Room};
+use crate::screen::{Letter, Map, Room};
 use crate::slots::{Pal, Scope};
 use crate::story::room::Visit;
 
@@ -16,6 +16,9 @@ const OPENS: usize = 3;
 
 /// Where the minimap has its projects, in their order: the second row goes back.
 const MINIMAP: [(i32, i32); 6] = [(1, 1), (2, 1), (3, 1), (3, 2), (2, 2), (1, 2)];
+
+/// Where the floor is written.
+const DEPTH: (i32, i32) = (1, 4);
 
 /// Draws the `visit` of the project of `scope` as `room`, made by the hero and the first two of `pals`,
 /// from the moment they come in. The project is the one at `place`, counted from 0, of the `of` shown.
@@ -31,6 +34,7 @@ pub fn draw(
     let frames = (0..visit.way.len() * 2 + REST).map(|t| {
         let mut grid = moment(room, visit, scope, pals, hero, t);
         minimap(&mut grid, place, of);
+        depth(&mut grid, &room.place.map, scope.snapshot.come().floor);
         grid
     });
     Scene {
@@ -61,8 +65,9 @@ fn moment(room: &Room, visit: &Visit, scope: &Scope, pals: &[Pal], hero: &Hero, 
 
     let mut grid = Grid::new();
     paint::cave_water(&mut grid, &super::cells(map, Letter::Water), seed, t);
-    paint::tunnel(&mut grid, map, seed);
-    super::land(&mut grid, place, &shaded, t);
+    let zone = paint::zone(scope.snapshot.come().floor);
+    paint::tunnel(&mut grid, map, zone, seed);
+    super::land(&mut grid, place, &shaded, zone.soil, t);
 
     let stops = visit.stop * 2;
     let is_here = t >= stops && (t < stops + REST || !visit.leaves);
@@ -116,16 +121,33 @@ fn minimap(grid: &mut Grid, place: usize, of: usize) {
     }
 }
 
+/// Writes below the minimap which floor this is, whole or not at all: only where there is rock, and
+/// nothing that the file of the room puts over it.
+fn depth(grid: &mut Grid, map: &Map, floor: u32) {
+    // Every room has rock in three cells there: the arrow leaves its own to a third digit.
+    let label = match floor {
+        ..100 => format!("↓{floor}"),
+        _ => floor.to_string(),
+    };
+    let (left, row) = DEPTH;
+    let mut cells = (left..).zip(label.chars());
+    if cells.all(|(x, _)| map.at(x, row) == Letter::Rock && paint::is_rock(grid, x, row)) {
+        grid.say(left, row, &label, Ink::CREAM, Ink::BLACK);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agents::AGENTS;
     use crate::data::{Repo, Snapshot};
+    use crate::dig;
     use crate::encode::encode;
     use crate::kinds::check;
-    use crate::kinds::tests::{HERO, pals, repo, save, scope};
+    use crate::kinds::tests::{HERO, on_floor, pals, repo, save, says, scope};
     use crate::paint::tests::cell;
     use crate::paint::{Cells, shadow};
-    use crate::screen::Library;
+    use crate::screen::{Library, Text, Thing, Tint};
     use crate::story::room::visit;
     use std::collections::BTreeMap;
     use std::fs;
@@ -223,7 +245,15 @@ mod tests {
     fn the_chest_and_the_skulls_shade_the_floor_below_them() {
         let hold = &rooms()["hold"];
         let hatch = |glyph| cell(glyph, Ink::NAVY, Ink::BLACK);
-        let grid = at(hold, &repo("atlas", 3, 4), &[], 0);
+        let (snapshot, repo) = (on_floor(1), repo("atlas", 3, 4));
+        let grid = moment(
+            hold,
+            &visit(hold, 3),
+            &scope(&snapshot, &repo),
+            &[],
+            &HERO,
+            0,
+        );
         assert_eq!(grid.get(10, 6), Grid::new().get(10, 6));
         assert_eq!(grid.get(9, 6), hatch('🮌'));
         // Not to the right, as in a place: a skull stands at 8, 4.
@@ -270,6 +300,111 @@ mod tests {
         assert_eq!(shown(7, 8), [ash, moss, None, None, None, None]);
         // Whoever counts wrong gets an empty map.
         assert_eq!(shown(6, 3), [None; 6]);
+    }
+
+    #[test]
+    fn what_stands_in_a_room_has_not_the_colour_of_the_ground_in_any_zone() {
+        // Those that somebody may draw: one with a thing in each colour, too.
+        let mut own = rooms()["hold"].clone();
+        let mut inks = crate::palette::NAMES
+            .iter()
+            .map(|n| Ink::named(n.0).unwrap());
+        inks.next();
+        let mut rows = [['.'; 14]; 14];
+        for (at, ink) in inks.enumerate() {
+            let letter = char::from(b'a' + at as u8);
+            rows[at / 14][at % 14] = letter;
+            let thing = Thing {
+                glyph: '♦',
+                ink,
+                flicker: if at % 2 == 0 { vec![] } else { vec![ink; 2] },
+            };
+            own.place.things.insert(letter, thing);
+        }
+        own.place.map = Map::new(&rows.map(Vec::from));
+        let dug = (0..60).map(|seed| dig::room(seed).unwrap());
+        let all: Vec<Room> = rooms().into_values().chain(dug).chain([own]).collect();
+
+        let repo = repo("atlas", 3, 9);
+        for floor in [11, 21, 31] {
+            let soil = paint::zone(floor).soil.unwrap();
+            let others = AGENTS.iter().map(|agent| agent.ink);
+            let mut others = others.chain([HERO.ink, Ink::PINK, Ink::GOLD, Ink::CREAM]);
+            assert!(others.all(|ink| ink != soil), "{floor}: {soil:?}");
+            let snapshot = on_floor(floor);
+            for room in &all {
+                let map = &room.place.map;
+                let visit = visit(room, 3);
+                let grid = moment(room, &visit, &scope(&snapshot, &repo), &pals(2), &HERO, 0);
+                let ink = |(x, y): (i32, i32)| grid.get(x, y).unwrap().ink;
+                let things = room.place.things.iter();
+                let things = things.filter(|(_, thing)| thing.glyph != ' ');
+                let mut spots = things.flat_map(|(&letter, _)| map.cells(Letter::Thing(letter)));
+                assert!(spots.all(|spot| ink(spot) != soil), "{floor}");
+                let ground = [Letter::Ground, Letter::Floor].map(|letter| map.cells(letter));
+                let walked = ground.concat().into_iter().map(ink);
+                let bare = walked.filter(|&ink| ink == soil).count();
+                assert!(bare > 5, "{floor}: {bare}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_floor_is_written_below_the_minimap_where_there_is_rock() {
+        let repo = repo("atlas", 3, 0);
+        let written = |room: &Room, floor: u32, label: &str| {
+            let snapshot = on_floor(floor);
+            let (visit, scope) = (visit(room, 3), scope(&snapshot, &repo));
+            let frames = draw(room, &visit, &scope, &[], &HERO, 0, 1).frames;
+            let whole = frames
+                .iter()
+                .filter(|grid| says(grid, 1, 4, label, Ink::CREAM));
+            let begun = |grid: &&Grid| grid.get(1, 4).unwrap().ink == Ink::CREAM;
+            let (whole, begun) = (whole.count(), frames.iter().filter(begun).count());
+            // Always there, or never a part of it.
+            assert!(
+                whole == begun && [0, frames.len()].contains(&whole),
+                "{label}"
+            );
+            whole > 0
+        };
+        let (hold, arena) = (&rooms()["hold"], &rooms()["arena"]);
+        for (floor, label) in [
+            (7, "↓7"),
+            (46, "↓46"),
+            (99, "↓99"),
+            (100, "100"),
+            (999, "999"),
+            (1_000, "1000"),
+        ] {
+            assert!(written(hold, floor, label), "{label}");
+            // A wall is in the fourth column there.
+            assert_eq!(written(arena, floor, label), floor < 1_000, "{label}");
+        }
+        assert!(!written(hold, u32::MAX, "4294967295"));
+        for seed in 0..60 {
+            assert!(written(&dig::room(seed).unwrap(), 100, "100"), "{seed}");
+        }
+
+        // A file may have put something in the third cell, on its map or over it.
+        let mut walled = hold.clone();
+        let mut cells = vec![vec!['>'; 14]; 14];
+        cells[3][2] = '#';
+        walled.place.map = Map::new(&cells);
+        let mut signed = hold.clone();
+        signed.place.common.text.push(Text {
+            at: (3, 4),
+            ink: Tint::Ink(Ink::GOLD),
+            say: "!".to_owned(),
+            center: false,
+            blink: None,
+            shine: false,
+            zero: None,
+        });
+        for room in [walled, signed] {
+            assert!(written(&room, 7, "↓7"));
+            assert!(!written(&room, 46, "↓46") && !written(&room, 100, "100"));
+        }
     }
 
     #[test]

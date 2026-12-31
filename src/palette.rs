@@ -61,6 +61,7 @@ pub const NAMES: [(&str, char); 24] = [
 
 impl Ink {
     pub const BLACK: Ink = Ink(0);
+    pub const PINE: Ink = Ink(1);
     pub const NAVY: Ink = Ink(2);
     pub const OLIVE: Ink = Ink(3);
     pub const INK: Ink = Ink(4);

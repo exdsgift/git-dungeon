@@ -1,13 +1,59 @@
 use super::{chance, pick};
+use crate::font;
 use crate::grid::Grid;
 use crate::palette::Ink;
 use crate::screen::{Letter, Map};
 
+const ROCK: char = '▒';
+
+/// The colours of the tunnels on some floors.
+#[derive(Debug, PartialEq)]
+pub struct Zone {
+    rock: Ink,
+    /// Those of the walls: one that comes twice is seen more.
+    stones: [Ink; 5],
+    /// What one walks on; none where the file of a room says it.
+    pub soil: Option<Ink>,
+}
+
+/// From the first floor down: caves, roots, ice and embers. No agent has the ink of a soil.
+const ZONES: [Zone; 4] = [
+    Zone {
+        rock: Ink::ASH,
+        stones: [Ink::STONE, Ink::STONE, Ink::KHAKI, Ink::CLAY, Ink::ASH],
+        soil: None,
+    },
+    Zone {
+        rock: Ink::PINE,
+        stones: [Ink::MOSS, Ink::MOSS, Ink::OLIVE, Ink::MOSS, Ink::TEAL],
+        soil: Some(Ink::TEAL),
+    },
+    Zone {
+        rock: Ink::INK,
+        stones: [Ink::BLUE, Ink::BLUE, Ink::ICE, Ink::INDIGO, Ink::INDIGO],
+        soil: Some(Ink::INDIGO),
+    },
+    Zone {
+        rock: Ink::DUSK,
+        stones: [Ink::WINE, Ink::WINE, Ink::WOOD, Ink::WOOD, Ink::CLAY],
+        soil: Some(Ink::CLAY),
+    },
+];
+
+/// How many floors a zone has.
+const FLOORS: u32 = 10;
+
+/// The zone of a floor, counted from 1. After the last one the first comes again.
+pub fn zone(floor: u32) -> &'static Zone {
+    let nth = floor.saturating_sub(1) / FLOORS;
+    &ZONES[nth as usize % ZONES.len()]
+}
+
 /// Digs the tunnels: the rock, and walls of double lines that join where they meet. Their stone
 /// changes every few cells.
-pub fn tunnel(grid: &mut Grid, map: &Map, seed: i64) {
+pub fn tunnel(grid: &mut Grid, map: &Map, zone: &Zone, seed: i64) {
     for (x, y) in map.cells(Letter::Rock) {
-        grid.put(x, y, '▒', Ink::ASH, Ink::BLACK);
+        grid.put(x, y, ROCK, zone.rock, Ink::BLACK);
     }
     let is_wall = |x, y| map.at(x, y) == Letter::Wall;
     for (x, y) in map.cells(Letter::Wall) {
@@ -25,16 +71,39 @@ pub fn tunnel(grid: &mut Grid, map: &Map, seed: i64) {
             (false, false, ..) => '═',
             (.., false, false) => '║',
         };
-        let stones = [Ink::STONE, Ink::STONE, Ink::KHAKI, Ink::CLAY, Ink::ASH];
-        let stone = pick(&stones, chance(seed, 1, x / 3, y / 3));
+        let stone = pick(&zone.stones, chance(seed, 1, x / 3, y / 3));
         grid.put(x, y, glyph, stone, Ink::BLACK);
     }
+}
+
+/// Whether a cell shows rock, and nothing that a file puts over it. A floor has the same hatch: whoever
+/// asks looks at the map too.
+pub fn is_rock(grid: &Grid, x: i32, y: i32) -> bool {
+    font::shape(ROCK).map(|shape| shape.index) == grid.get(x, y).map(|cell| cell.glyph)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::paint::tests::cell;
+
+    #[test]
+    fn a_zone_has_ten_floors_and_after_the_last_the_first_comes_again() {
+        for (floor, nth) in [
+            (1, 0),
+            (10, 0),
+            (11, 1),
+            (20, 1),
+            (21, 2),
+            (31, 3),
+            (40, 3),
+            (41, 0),
+            (1_011, 1),
+            (u32::MAX, 1),
+        ] {
+            assert_eq!(zone(floor), &ZONES[nth], "{floor}");
+        }
+    }
 
     #[test]
     fn tunnel_walls_join() {
@@ -51,7 +120,7 @@ mod tests {
         let letter = |c| if c == '∙' { '.' } else { '#' };
         let rows = walls.map(|row| row.chars().map(letter).collect());
         let mut grid = Grid::new();
-        tunnel(&mut grid, &Map::new(&rows), 1);
+        tunnel(&mut grid, &Map::new(&rows), zone(1), 1);
         for (y, row) in (1..).zip(walls) {
             for (x, glyph) in (1..).zip(row.chars()).filter(|&(_, glyph)| glyph != '∙') {
                 let ink = grid.get(x, y).unwrap().ink;
@@ -69,7 +138,7 @@ mod tests {
         let mut inks = Vec::new();
         for seed in 0..100 {
             let mut grid = Grid::new();
-            tunnel(&mut grid, &map, seed);
+            tunnel(&mut grid, &map, zone(1), seed);
             let ink = |x, y| grid.get(x, y).unwrap().ink;
             assert!((3..=5).all(|x| (6..=8).all(|y| ink(x, y) == ink(3, 6))));
             inks.push(ink(3, 6));

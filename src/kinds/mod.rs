@@ -29,10 +29,11 @@ pub struct Hero {
 }
 
 /// Draws what places and rooms have in common: ground, wood, floor and things. There is no floor in
-/// the `shaded` cells nor under a thing.
-fn land(grid: &mut Grid, place: &Place, shaded: &Cells, t: usize) {
+/// the `shaded` cells nor under a thing. In a zone with a `soil` of its own, ground and floor have that
+/// ink, and a thing that has it too takes another, to be seen.
+fn land(grid: &mut Grid, place: &Place, shaded: &Cells, soil: Option<Ink>, t: usize) {
     let map = &place.map;
-    paint::ground(grid, map, place.seed);
+    paint::ground(grid, map, soil.unwrap_or(Ink::NAVY), place.seed);
     paint::wood(grid, &cells(map, Letter::Wood), place.seed, &place.trees);
 
     let things = place.things.iter().flat_map(|(&letter, thing)| {
@@ -44,9 +45,15 @@ fn land(grid: &mut Grid, place: &Place, shaded: &Cells, t: usize) {
     for (spot, _) in &things {
         floor.remove(spot);
     }
-    paint::floor(grid, &floor, place.floor);
+    paint::floor(grid, &floor, soil.unwrap_or(place.floor));
+    let apart = |ink| if Some(ink) == soil { Ink::KHAKI } else { ink };
     for ((x, y), thing) in things {
-        paint::thing(grid, x, y, thing, t);
+        let thing = Thing {
+            glyph: thing.glyph,
+            ink: apart(thing.ink),
+            flicker: thing.flicker.iter().copied().map(apart).collect(),
+        };
+        paint::thing(grid, x, y, &thing, t);
     }
 }
 
@@ -154,6 +161,15 @@ pub mod tests {
             repo: Some(repo),
             ..profile(snapshot)
         }
+    }
+
+    /// The invented profile on another floor.
+    pub fn on_floor(floor: u32) -> Snapshot {
+        let mut snapshot = Snapshot::example();
+        let mut come = snapshot.come();
+        come.floor = floor;
+        snapshot.progress = Some(come);
+        snapshot
     }
 
     /// GitHub shows only the first picture to whoever turns animations off.
