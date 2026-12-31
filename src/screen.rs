@@ -117,7 +117,7 @@ pub const NOT_LISTS: [&str; 6] = ["title", "project", "place", "room", "chart", 
 const MAP: i32 = 14;
 
 /// Every screen there is, by the name of its file.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Library {
     pub(crate) titles: BTreeMap<String, Title>,
     pub(crate) places: BTreeMap<String, Place>,
@@ -351,13 +351,13 @@ impl Library {
     pub fn load(custom: Option<&Path>) -> Result<Library, Problems> {
         let shipped = |&(path, text): &(&str, &str)| (format!("assets/{path}"), text.to_owned());
         let mut files: Vec<_> = SHIPPED.iter().map(shipped).collect();
-        let mut unread = Vec::new();
+        let mut found = Vec::new();
         if let Some(dir) = custom {
             let given = dir.display().to_string();
             let given = given.trim_end_matches(['/', '\\']);
             for folder in FOLDERS {
                 let names = toml_files(&dir.join(folder)).unwrap_or_else(|error| {
-                    unread.push(format!("{given}/{folder}: it cannot be read, {error}"));
+                    found.push(format!("{given}/{folder}: it cannot be read, {error}"));
                     Vec::new()
                 });
                 for name in names {
@@ -366,38 +366,52 @@ impl Library {
                         && folder == "lists"
                         && NOT_LISTS.contains(&name)
                     {
-                        unread.push(format!(
+                        found.push(format!(
                             "{path}: nothing would show it; {name} is another screen in show, call \
                              the list something else"
                         ));
                     }
                     match fs::read_to_string(dir.join(folder).join(&name)) {
                         Ok(text) => files.push((path, text)),
-                        Err(error) => unread.push(unreadable(&path, &error)),
+                        Err(error) => found.push(unreadable(&path, &error)),
                     }
                 }
             }
         }
-        match Library::parse(&files) {
-            Ok(library) if unread.is_empty() => {
-                let found = library.misplaced(&files[SHIPPED.len()..]);
-                if found.is_empty() {
-                    Ok(library)
-                } else {
-                    Err(Problems(found))
-                }
-            }
-            Ok(_) => Err(Problems(unread)),
-            Err(Problems(found)) => Err(Problems([unread, found].concat())),
+        let library = Library::read(&files, &mut found);
+        let misplaced = library.misplaced(&files[SHIPPED.len()..], &found);
+        found.extend(misplaced);
+        if found.is_empty() {
+            Ok(library)
+        } else {
+            Err(Problems(found))
         }
     }
 
-    /// Reads files given as path and text. The folder a file is in tells its kind.
-    pub(crate) fn parse(files: &[(String, String)]) -> Result<Library, Problems> {
-        let mut library = Library::default();
+    /// Reads files given as path and text, as if there were no others.
+    #[cfg(test)]
+    pub fn parse(files: &[(String, String)]) -> Result<Library, Problems> {
         let mut found = Vec::new();
+        let library = Library::read(files, &mut found);
+        if found.is_empty() {
+            Ok(library)
+        } else {
+            Err(Problems(found))
+        }
+    }
+
+    /// Reads files given as path and text. The folder a file is in tells its kind. One with problems
+    /// is left out, and they are added to `found`.
+    fn read(files: &[(String, String)], found: &mut Vec<String>) -> Library {
+        let mut library = Library {
+            titles: BTreeMap::new(),
+            places: BTreeMap::new(),
+            rooms: BTreeMap::new(),
+            lists: BTreeMap::new(),
+            fights: BTreeMap::new(),
+            foes: BTreeMap::new(),
+        };
         for file in files {
-            let found = &mut found;
             // `of` in the file has the last word on what a list lists.
             let list = Kind::List(Of::Agents);
             match file.0.rsplit('/').nth(1) {
@@ -410,31 +424,37 @@ impl Library {
                 _ => unreachable!("{}: no kind of screen is in that folder", file.0),
             }
         }
-        if found.is_empty() {
-            Ok(library)
-        } else {
-            Err(Problems(found))
-        }
+        library
     }
 
-    /// What is wrong between the files of one's `own`, each right by itself: an arena where no foe is
-    /// fought, or a foe whose arena is not there.
-    fn misplaced(&self, own: &[(String, String)]) -> Vec<String> {
+    /// What is wrong between the files of one's `own`: an arena where no foe is fought, or a foe whose
+    /// arena is not there. What a file with problems among those `found` would have said is not known,
+    /// so nothing is told that it could make untrue.
+    fn misplaced(&self, own: &[(String, String)], found: &[String]) -> Vec<String> {
+        // A problem begins with the file or the folder it is about.
+        let is_wrong = |path: String| found.iter().any(|problem| problem.starts_with(&path));
         let problem = |(path, _): &(String, String)| {
             let (folder, file) = path.rsplit_once('/')?;
             let name = file.strip_suffix(".toml")?;
-            match folder.rsplit('/').next()? {
-                "fights" if !self.foes.values().any(|foe| foe.arena == name) => Some(format!(
-                    "{path}: nothing would show it; write arena = {name:?} in the file of a foe"
-                )),
-                "foes" if !self.fights.contains_key(&self.foes[name].arena) => {
-                    let arenas: Vec<_> = self.fights.keys().map(String::as_str).collect();
-                    let (arena, arenas) = (&self.foes[name].arena, arenas.join(", "));
-                    Some(format!(
-                        "{path}, arena: {arena:?} is no arena; use {arenas}"
-                    ))
-                }
-                _ => None,
+            if let Some(dir) = folder.strip_suffix("fights") {
+                let is_named = self.foes.values().any(|foe| foe.arena == name);
+                (!is_named && !is_wrong(format!("{dir}foes"))).then(|| {
+                    format!(
+                        "{path}: nothing would show it; write arena = {name:?} in the file of a foe"
+                    )
+                })
+            } else if let Some(dir) = folder.strip_suffix("foes")
+                && !is_wrong(path.clone())
+            {
+                let arena = &self.foes[name].arena;
+                let is_there = self.fights.contains_key(arena)
+                    || is_wrong(format!("{dir}fights/{arena}.toml"))
+                    || is_wrong(format!("{dir}fights:"));
+                let arenas: Vec<_> = self.fights.keys().map(String::as_str).collect();
+                let arenas = arenas.join(", ");
+                (!is_there).then(|| format!("{path}, arena: {arena:?} is no arena; use {arenas}"))
+            } else {
+                None
             }
         };
         own.iter().filter_map(problem).collect()
@@ -700,7 +720,7 @@ shine = true
         shipped.sort();
         assert_eq!(shipped, on_disk);
         let library = Library::load(None).unwrap();
-        assert_eq!(library.misplaced(&shipped), Vec::<String>::new());
+        assert_eq!(library.misplaced(&shipped, &[]), Vec::<String>::new());
     }
 
     #[test]
@@ -834,6 +854,47 @@ shine = true
         assert_eq!(library.foes["typo"].arena, "crypt");
         // Whoever names none is fought where everybody was.
         assert_eq!(library.foes["bug"].arena, "altar");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn mistakes_about_arenas_are_told_with_all_the_others() {
+        let dir = scratch("all-at-once");
+        let in_a = |arena: &str| with(BUG, "ink = ", &format!("arena = \"{arena}\"\nink = "));
+        let told = || {
+            let found = Library::load(Some(&dir)).unwrap_err().to_string();
+            found.replace(&dir.display().to_string(), "dungeon")
+        };
+        let (bad_ink, unknown) = (
+            "dungeon/foes/b.toml, ink: \"sea\" is no colour",
+            "dungeon/foes/a.toml, arena: \"cript\" is no arena; use altar",
+        );
+        write(&dir, "foes/a.toml", in_a("cript"));
+        write(
+            &dir,
+            "foes/b.toml",
+            with(&in_a("crypt"), "\"wine\"", "\"sea\""),
+        );
+        assert!(told().starts_with(bad_ink), "{}", told());
+        assert!(told().ends_with(unknown), "{}", told());
+        // The foe that cannot be read may be the one that names it.
+        write(&dir, "fights/crypt.toml", ALTAR);
+        assert!(told().ends_with(&format!("{unknown}, crypt")), "{}", told());
+        assert!(!told().contains("nothing would show it"), "{}", told());
+        write(&dir, "foes/b.toml", [0xff, 0xfe]);
+        assert!(!told().contains("nothing would show it"), "{}", told());
+        // Nor is an arena missing because its own file is wrong.
+        write(&dir, "foes/a.toml", in_a("crypt"));
+        write(&dir, "foes/b.toml", in_a("crypt"));
+        for wrong in [&b"kind = 1"[..], &[0xff, 0xfe]] {
+            write(&dir, "fights/crypt.toml", wrong);
+            assert_eq!(told().lines().count(), 1, "{}", told());
+            assert!(
+                told().starts_with("dungeon/fights/crypt.toml"),
+                "{}",
+                told()
+            );
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 
