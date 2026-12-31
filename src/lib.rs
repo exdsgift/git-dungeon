@@ -30,6 +30,7 @@ mod screen;
 mod show;
 mod slots;
 mod story;
+mod weather;
 #[cfg(test)]
 mod year;
 
