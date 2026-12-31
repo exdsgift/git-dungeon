@@ -139,8 +139,8 @@ you push them. There is also `output-dir`, for a workflow of your own: the other
 the pictures in `out`.
 
 The Action has one output, `old`. It is `true` when the profile it played was read more than 7 days ago,
-because GitHub could not be read since, and `false` otherwise. The last step of the workflow fails on it, so
-that GitHub writes to you.
+because GitHub could not be read since, and `false` otherwise. The last step of the example workflow fails on it,
+so that GitHub writes to you.
 
 ## On the command line
 
@@ -198,12 +198,13 @@ program would hold a key to all that the token opens.
 - **A file of yours has a mistake.** The run stops and tells the file, the line or the key, and what to do.
   Until you fix it, the last picture stays.
 - **GitHub could not be read.** The program tries again, then the game goes on with your profile as it was last read, and
-  the run warns you. `collected`, in the `dungeon.json` beside the picture, is the day of that. After more than
-  7 days the run also fails, once the picture is published: the warning says what is wrong, and the next run that
-  reads your profile puts it right. Only the first run cannot do without GitHub.
+  the run warns you. `collected`, in the `dungeon.json` beside the picture, is the day of that. The
+  warning says what is wrong, and the next run that reads your profile puts it right. After more than 7 days
+  the run also fails, once the picture is published, if your workflow has the last step of the example; for an
+  older copy the [changelog](../CHANGELOG.md) has the lines to add. Only the first run cannot do without GitHub.
 - **A project of yours is gone.** One that you named in `projects` and that was deleted or made private is left out,
-  and each run warns you until you take it out of `dungeon.toml`. If no game has shown it yet, the run stops
-  instead, as the name is probably mistyped.
+  and each run warns you until you take it out of `dungeon.toml`. If it was never found, the run stops instead, as
+  the name is probably mistyped.
 - **There was nothing to draw.** `show` names only screens that your profile has no data for, such as `party`
   when no agent was found. The last picture stays, if there is one. Add another screen, such as `title`.
 - **It shows the old one.** GitHub keeps a picture for a few minutes after it changes.

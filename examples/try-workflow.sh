@@ -38,10 +38,15 @@ checkout() {
   cd work
 }
 
-# What the Action leaves in out/: run NUMBER, PICTURES. Places that are there stay.
+# What the Action leaves in out/: run NUMBER, PICTURES. Places that are there stay, and so does
+# the whole dungeon.json when GitHub is DOWN.
 draw() {
+  local places
   mkdir -p out
-  [ -f out/dungeon.json ] || echo "places of run $1" > out/dungeon.json
+  if [ -z "${DOWN:-}" ]; then
+    places=$(head -n 1 out/dungeon.json 2> /dev/null || echo "places of run $1")
+    printf '%s\n' "$places" "read by run $1" > out/dungeon.json
+  fi
   for picture in "${@:2}"; do
     echo "GIF89a of run $1" > "out/$picture"
   done
@@ -116,7 +121,8 @@ dungeon.json
 week.gif"
 
 run 2 dungeon.gif
-expect "the places are kept" "$(published dungeon.json)" "places of run 1"
+expect "the places are kept" "$(published dungeon.json)" "places of run 1
+read by run 2"
 expect "the picture is the new one" "$(published dungeon.gif)" "GIF89a of run 2"
 expect "a picture that was not drawn stays" "$(published week.gif)" "GIF89a of run 1"
 expect "nothing else is published" "$(git -C "$origin" ls-tree --name-only dungeon)" \
@@ -141,9 +147,22 @@ if OLD=true step 3 > "$temp/said"; then
 fi
 expect "a profile that is too old fails and says so" "$(grep -c '^::error.*7 days' "$temp/said")" 1
 
-before=$(git -C "$origin" rev-parse dungeon)
+# The pictures of the branch, with what is in them.
+pictures() {
+  git -C "$origin" ls-tree dungeon | grep -v 'dungeon\.json$'
+}
+
+before=$(pictures)
 run 3
-expect "without a picture the branch stays" "$(git -C "$origin" rev-parse dungeon)" "$before"
+expect "without a new picture the last ones stay" "$(pictures)" "$before"
+expect "without a new picture the reading is published" "$(published dungeon.json)" \
+  "places of run 1
+read by run 3"
+
+before=$(git -C "$origin" rev-parse "dungeon^{tree}")
+DOWN=yes run 3
+expect "without a picture nor GitHub nothing changes" \
+  "$(git -C "$origin" rev-parse "dungeon^{tree}")" "$before"
 
 run 4 Party.GIF
 expect "a picture may have any name" "$(published Party.GIF)" "GIF89a of run 4"
@@ -158,15 +177,24 @@ git add --force out
 person commit --quiet --message "a try"
 git push --quiet "$url" main
 main=$(git rev-parse HEAD)
-before=$(git -C "$origin" rev-parse dungeon)
+before=$(pictures)
 run 5
-expect "a picture kept on main is not one of today" "$(git -C "$origin" rev-parse dungeon)" "$before"
+expect "a picture kept on main is not one of today" "$(pictures)" "$before"
 git -C "$origin" update-ref -d refs/heads/dungeon
 run 6 dungeon.gif
 expect "nothing kept on main is published" "$(git -C "$origin" ls-tree --name-only dungeon)" \
   "dungeon.gif
 dungeon.json"
-expect "nor are its places" "$(published dungeon.json)" "places of run 6"
+expect "nor are its places" "$(published dungeon.json)" "places of run 6
+read by run 6"
+
+git -C "$origin" update-ref -d refs/heads/dungeon
+run 7
+expect "a first run without a picture publishes the reading" \
+  "$(git -C "$origin" ls-tree --name-only dungeon)" "dungeon.json"
+run 8 dungeon.gif
+expect "the next run goes on from it" "$(published dungeon.json)" "places of run 7
+read by run 8"
 
 before=$(git -C "$origin" rev-parse dungeon)
 checkout
@@ -177,7 +205,7 @@ for number in 1 2; do
     exit 1
   fi
   echo "ok: step $number stops without its remote"
-  draw 7 dungeon.gif
+  draw 9 dungeon.gif
 done
 expect "a broken run publishes nothing" "$(git -C "$origin" rev-parse dungeon)" "$before"
 

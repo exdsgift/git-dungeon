@@ -64,11 +64,8 @@ jobs:
       - name: Publish the picture on the branch dungeon
         shell: bash
         run: |
-          # Without a new picture the README keeps the one it has.
-          if [ -z "$(find out -iname '*.gif')" ]; then
-            echo "No picture was drawn; the branch dungeon stays as it is."
-            exit 0
-          fi
+          # Also without a new picture: the branch keeps the one it has, and dungeon.json
+          # tells when the profile was last read.
           # One commit without a past takes the place of the last one, so there is no
           # history to grow. The index of the first step, or a new one the first time,
           # leaves the checkout as it is.
@@ -88,6 +85,6 @@ jobs:
           OLD: ${{ steps.game.outputs.old }}
         run: |
           if [ "$OLD" = true ]; then
-            echo "::error title=git-dungeon has not read your profile for more than 7 days::The picture is a new game with the old profile. The warning of this run says why"
+            echo "::error title=git-dungeon has not read your profile for more than 7 days::Until it can, the game is of the profile as it was then. The warning of this run says why"
             exit 1
           fi

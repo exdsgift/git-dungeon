@@ -35,10 +35,13 @@ All notable changes to git-dungeon are recorded here, following
       OLD: ${{ steps.game.outputs.old }}
     run: |
       if [ "$OLD" = true ]; then
-        echo "::error title=git-dungeon has not read your profile for more than 7 days::The picture is a new game with the old profile. The warning of this run says why"
+        echo "::error title=git-dungeon has not read your profile for more than 7 days::Until it can, the game is of the profile as it was then. The warning of this run says why"
         exit 1
       fi
   ```
+- The example workflow publishes `dungeon.json` also when no picture was drawn, so that its
+  date is that of the last reading. In a copy, take out the first `if` of the step
+  `Publish the picture on the branch dungeon`, down to its `fi`.
 
 ### Changed
 
@@ -50,8 +53,8 @@ All notable changes to git-dungeon are recorded here, following
   login that does not exist and a mistake in your files are still errors, and so is a
   first run without GitHub.
 - A project named in `projects` that is deleted or made private no longer stops the game:
-  it is left out with a warning, if an earlier game showed it. One that no game has shown
-  is still an error, as it is probably a typing mistake.
+  it is left out with a warning, if an earlier run found it. One that was never found is
+  still an error, as it is probably a typing mistake.
 - In the library, `collect` also takes the places of the projects known, and also returns
   the names of those that are gone.
 
