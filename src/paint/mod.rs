@@ -21,7 +21,7 @@ pub use ground::ground;
 pub use header::header;
 pub use life::{alive, flicker};
 pub use thing::thing;
-pub use tunnel::tunnel;
+pub use tunnel::{is_rock, tunnel, zone};
 pub use wall::{shaded, wall};
 pub use water::{cave_water, water};
 pub use wood::wood;

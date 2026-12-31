@@ -785,7 +785,7 @@ mod tests {
     use crate::data::Snapshot;
     use crate::kinds::check as whole;
     use crate::kinds::room::draw;
-    use crate::kinds::tests::{HERO, pals, repo, scope};
+    use crate::kinds::tests::{HERO, on_floor, pals, repo, scope};
     use crate::phosphor::{PICTURE, Screen};
     use std::fs;
 
@@ -934,34 +934,26 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "draws out/rooms/dug.ppm, 20 rooms to be looked at"]
+    #[ignore = "draws out/rooms/dug.ppm, four rooms in each zone, to be looked at"]
     fn pictures_of_dug_rooms() {
-        const COLUMNS: usize = 5;
-        const ROWS: usize = 4;
+        const SIDE: usize = 4;
         let first = std::env::var("SEED").map_or(0, |seed| seed.parse().unwrap());
-        let (screen, snapshot) = (Screen::new(), Snapshot::example());
-        let repo = repo("lantern", 3, 4);
-        let mut dots = vec![[0; 3]; PICTURE * PICTURE * COLUMNS * ROWS];
-        for nth in 0..COLUMNS * ROWS {
+        let (screen, repo) = (Screen::new(), repo("lantern", 3, 4));
+        let mut dots = vec![[0; 3]; (PICTURE * SIDE).pow(2)];
+        for nth in 0..SIDE * SIDE {
+            let snapshot = on_floor([6, 16, 26, 36][nth / SIDE]);
+            let scope = scope(&snapshot, &repo);
             let room = room(first + nth as i64).unwrap();
             let visit = visit(&room, 3);
-            let scene = draw(
-                &room,
-                &visit,
-                &scope(&snapshot, &repo),
-                &pals(2),
-                &HERO,
-                0,
-                6,
-            );
+            let scene = draw(&room, &visit, &scope, &pals(2), &HERO, 0, 6);
             let shone = screen.shine(&scene.frames[visit.stop * 2 + 5]);
-            let (left, top) = (nth % COLUMNS * PICTURE, nth / COLUMNS * PICTURE);
+            let (left, top) = (nth % SIDE * PICTURE, nth / SIDE * PICTURE);
             for (y, row) in shone.chunks(PICTURE).enumerate() {
-                let at = (top + y) * PICTURE * COLUMNS + left;
+                let at = (top + y) * PICTURE * SIDE + left;
                 dots[at..at + PICTURE].copy_from_slice(row);
             }
         }
-        let head = format!("P6 {} {} 255\n", PICTURE * COLUMNS, PICTURE * ROWS);
+        let head = format!("P6 {0} {0} 255\n", PICTURE * SIDE);
         fs::create_dir_all("out/rooms").unwrap();
         let ppm = [head.as_bytes(), dots.as_flattened()].concat();
         fs::write("out/rooms/dug.ppm", ppm).unwrap();

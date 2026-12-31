@@ -794,8 +794,9 @@ mod tests {
         );
         let list = "dungeon/lists/x.toml";
         let in_say = "{login}, {level}, {streak}, {floor}, {stars}, {year}, {agent.name}, \
-            {agent.glyph}, {agent.level}, {agent.hearts}, {agent.merged}, {page}, {pages}";
+            {agent.glyph}, {agent.level}, {agent.rank.glyph}, {agent.hearts}, {agent.merged}, {page}, {pages}";
         let in_title = in_say.replace("{agent.glyph}, ", "");
+        let in_title = in_title.replace("{agent.rank.glyph}, ", "");
         assert_eq!(
             problem(list, PARTY, "♡{agent.hearts}", "{agent.ink}"),
             format!("{list}, item text 3: {{agent.ink}} means nothing here; use one of {in_say}")
@@ -813,7 +814,7 @@ mod tests {
             ),
             format!(
                 "{list}, item text 1: {{agent.name}} means nothing here; use one of {COLOURS}, \
-                 {{agent.ink}}"
+                 {{agent.ink}}, {{agent.rank.ink}}"
             )
         );
         let languages = PARTY.replace("agent", "language");

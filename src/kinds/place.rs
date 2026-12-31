@@ -36,7 +36,7 @@ fn moment(place: &Place, scope: &Scope, pals: &[Pal], hero: &Hero, t: usize) -> 
     let mut grid = Grid::new();
     paint::water(&mut grid, &super::cells(map, Letter::Water), seed, t);
     paint::wall(&mut grid, map, place.wall, seed);
-    super::land(&mut grid, place, &shaded, t);
+    super::land(&mut grid, place, &shaded, None, t);
     for ((x, y), glyph, ink, step) in figures {
         paint::creature(&mut grid, x, y, glyph, ink, step);
     }

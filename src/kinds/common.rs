@@ -60,6 +60,8 @@ pub fn text(grid: &mut Grid, text: &Text, corner: (i32, i32), scope: &Scope, t: 
     for ((i, c), x) in letters(&say).enumerate().zip(start..) {
         let (glyph, ink) = match blink {
             None if text.shine && i == gleam => (c, Ink::WHITE),
+            // A flame whose number is zero is out.
+            None if zero.is_some() && c == '⟁' => (c, ink),
             // An icon from the data may be a flame, but it only stands for a name.
             None if text.say.contains(c) => paint::alive(c, ink, t),
             _ => (c, ink),
@@ -338,6 +340,23 @@ flicker = ["wine", "pink", "cream"]
             let filled = scope(&Snapshot::example(), &repo).fill(say);
             assert_eq!(row(&one, 5, &repo, 0), plain(2, &filled, ink), "{filled}");
         }
+    }
+
+    #[test]
+    fn a_flame_whose_number_is_zero_is_out() {
+        let mut one = says((2, 5), "⟁{repo.stars}");
+        one.zero = Some(Tint::Ink(Ink::ASH));
+        let inks = |stars| {
+            let repo = repo("atlas", stars, 0);
+            let ink = |t| row(&one, 5, &repo, t)[2].unwrap().ink;
+            (0..96).map(ink).collect::<std::collections::BTreeSet<_>>()
+        };
+        assert_eq!(Vec::from_iter(inks(0)), [Ink::ASH]);
+        assert_eq!(Vec::from_iter(inks(1)), [Ink::GOLD, Ink::CREAM]);
+        // Anything else lives on.
+        one.say = "◉{repo.stars}".to_owned();
+        let eye = row(&one, 5, &repo("atlas", 0, 0), 30)[2];
+        assert_eq!(eye, cell('─', Ink::ASH, Ink::BLACK));
     }
 
     #[test]

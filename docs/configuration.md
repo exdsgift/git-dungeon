@@ -61,8 +61,8 @@ name with spaces or signs, such as `"C#"`, goes between quotes.
 | Name             | What it shows                                                                                       |
 | ---------------- | --------------------------------------------------------------------------------------------------- |
 | `title`          | You and your first three agents by the fire                                                         |
-| `party`          | Three of your agents, with their hearts and the pull requests merged; the next three in the next game. `Lv` is your [level](#how-far-you-have-come) |
-| `project`        | Your next project: its place from above, then its room. A skull is an open issue, as far as there is room for them. The small map in the corner of the room tells which project it is |
+| `party`          | Three of your agents, with their level, their hearts and the pull requests merged; the next three in the next game. On top, your [level](#how-far-you-have-come), `Lv`, and the torch of your streak |
+| `project`        | Your next project: its place from above, then its room. A skull is an open issue, as far as there is room for them. The small map in the corner of the room tells which project it is, and the number below it the [floor](#how-far-you-have-come) |
 | `place`, `room`  | Your next project, only from above or only in its room                                              |
 | `fight`          | Your last seven whole days against the foe of the week; in a week of rest, one of six quiet scenes instead, the next one in the next game |
 | `spells`         | Your four languages                                                                                 |
@@ -142,8 +142,15 @@ an agent counts the pull requests up to the reading itself:
 | The streak       | One for each day with contributions                                          | To 0, after 7 empty days in a row |
 | An agent's level | The square root of the pull requests it signed, rounded down, and at least 1 | Never                             |
 
-So 7900 contributions are level 45. The shipped screens show your level, as `Lv`; a
-[screen of yours](screen-files.md#slots) can show the others too.
+So 7900 contributions are level 45. The party shows the levels and the streak, whose torch is out at 0, and the
+rooms show the floor. A [screen of yours](screen-files.md#slots) can show them all.
+
+**Zones.** The colours of the rooms tell how deep you are, and change every ten floors: caves from floor 1, roots
+from 11, ice from 21, embers from 31, and from 41 the caves again. A `hero` with the colour of the ground, which
+is navy, teal, indigo or clay in this order, is khaki in those rooms, to be seen.
+
+**Ranks.** The box of an agent in the party is bronze from level 5, silver from 10, and gold from 15, with a star
+beside it.
 
 GitHub shows a year, so the first run counts from there, and each one after goes on. The last 30 days are
 counted again every time, as a branch merged late adds days that are past. Days without a run are caught up,
