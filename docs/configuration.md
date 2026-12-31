@@ -68,7 +68,11 @@ name with spaces or signs, such as `"C#"`, goes between quotes.
 | `spells`         | Your four languages                                                                                 |
 | `chart`          | Your last eight weeks on a map. On the left, for the last seven days: how many you were active, and the pull requests merged. Below, the open issues of the projects shown |
 | `places/tower`   | One place, with the project that has it; `rooms/tower` is its room                                  |
+| `foes/bug`       | Your last seven days against one foe                                                                |
 | a list of yours  | By the name of its [file](screen-files.md)                                                          |
+
+The name of a file is enough, as in `show = ["tower", "bug"]`. If two have the same one, it is the list, or
+else the place, the room and the foe, in this order; with its folder before it, a name is only one of them.
 
 Each `project`, `place` or `room` takes the next one of your projects. The game of the day after goes on
 from there, and after the last project comes the first. A screen without data is left out.
@@ -155,7 +159,7 @@ git-dungeon --example --screen tower --output-dir out
 | `LOGIN`            | The account to read. It comes first; without it the program draws again what it read last                  |
 | `--output-dir DIR` | The folder that receives the pictures and `dungeon.json`. Always needed                                    |
 | `--turn N`         | Which game to play, counted from 0, the default                                                            |
-| `--screen NAME`    | One screen alone: `title`, `party`, `chart`, a place as `tower`, its room as `rooms/tower`, a foe as `bug`. Only `project` is two: its place, then its room |
+| `--screen NAME`    | One screen alone, by any name that `show` takes: `title`, `party`, `tower`, `rooms/tower`, `bug`. Only `project` is two: its place, then its room |
 | `--example`        | An invented profile instead of yours                                                                       |
 | `--config FILE`    | The configuration, if it is not `dungeon.toml`                                                             |
 | `--screens FOLDER` | Your own screens, if they are not in `dungeon`                                                             |

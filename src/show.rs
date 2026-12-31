@@ -1,18 +1,18 @@
 //! Which screens a game shows of a profile, what they look like and how long each one stays.
 
 use crate::agents;
-use crate::config::{Config, is_screen};
+use crate::config::Config;
 use crate::data::{Repo, Snapshot};
 use crate::game;
 use crate::grid::Grid;
 use crate::kinds::list::{self, Items};
 use crate::kinds::{Scene, chart, fight, place, room, title};
 use crate::languages::tongues;
+use crate::names::{self, Asked};
 use crate::noise::noise;
-use crate::screen::{Library, NOT_LISTS, Of, Room, shipped};
+use crate::screen::{Library, Of, Room, shipped};
 use crate::slots::Scope;
 use crate::story::{self, room::Visit};
-use std::collections::BTreeSet;
 use std::fmt;
 
 /// One screen of a profile. A project is told by its position among those shown, the rest by the
@@ -34,9 +34,8 @@ pub enum Slide {
     Fight(String),
 }
 
-/// The screens that `names` ask for in the game of a turn, counted from 0. They are written as in the
-/// `show` of the configuration, or `foes/bug` for the fight with that foe. `place` is a project seen
-/// from above, `room` its room and `project` both, and each takes the next one.
+/// The screens that `names`, which are all of screens there are, ask for in the game of a turn, counted
+/// from 0. Each `project`, `place` and `room` takes the next project.
 pub fn slides(names: &[String], turn: u64, library: &Library, snapshot: &Snapshot) -> Vec<Slide> {
     let repos = &snapshot.repos;
     let places = repos.iter().map(|repo| place_of(repo, library, snapshot));
@@ -54,36 +53,36 @@ pub fn slides(names: &[String], turn: u64, library: &Library, snapshot: &Snapsho
         let own = places.iter().position(|&place| place == one);
         own.or((!repos.is_empty()).then_some(0))
     };
-    let takes_one = |name: &&String| matches!(name.as_str(), "project" | "place" | "room");
-    let entries = names.iter().filter(takes_one).count();
+    let asked = names.iter().map(|name| names::find(name, library));
+    let asked: Vec<Asked> = asked
+        .collect::<Result<_, _>>()
+        .expect("the configuration names only screens there are");
+    let takes_one =
+        |one: &&Asked| matches!(one, Asked::NextProject | Asked::NextPlace | Asked::NextRoom);
+    let entries = asked.iter().filter(takes_one).count();
     let mut next = projects(turn, entries, repos.len()).map(|at| (at, places[at]));
 
     let mut slides = Vec::new();
-    for name in names {
-        let (kind, one) = match name.split_once('/') {
-            Some((kind, one)) => (kind, Some(one)),
-            None => (name.as_str(), None),
-        };
-        match (kind, one) {
-            ("title", None) => slides.push(Slide::Title),
-            ("chart", None) => slides.push(Slide::Chart),
-            ("fight", None) => {
+    for one in asked {
+        match one {
+            Asked::Title => slides.push(Slide::Title),
+            Asked::Chart => slides.push(Slide::Chart),
+            Asked::Fight => {
                 let foes: Vec<&str> = library.foes.keys().map(String::as_str).collect();
                 let foe = foes[story::fight::foe_of(&foes, &snapshot.collected)];
                 slides.push(Slide::Fight(foe.to_owned()));
             }
-            ("foes", Some(foe)) => slides.push(Slide::Fight(foe.to_owned())),
-            ("project", None) => {
+            Asked::Foe(foe) => slides.push(Slide::Fight(foe.to_owned())),
+            Asked::NextProject => {
                 if let Some((at, own)) = next.next() {
                     slides.extend([place(at, own), room(at, own)]);
                 }
             }
-            ("place", None) => slides.extend(next.next().map(|(at, own)| place(at, own))),
-            ("room", None) => slides.extend(next.next().map(|(at, own)| room(at, own))),
-            ("places", Some(one)) => slides.extend(owner(one).map(|at| place(at, one))),
-            ("rooms", Some(one)) => slides.extend(owner(one).map(|at| room(at, one))),
-            _ if library.lists.contains_key(name) => slides.push(Slide::List(name.clone())),
-            _ => unreachable!("{name} is a screen that nothing here draws"),
+            Asked::NextPlace => slides.extend(next.next().map(|(at, own)| place(at, own))),
+            Asked::NextRoom => slides.extend(next.next().map(|(at, own)| room(at, own))),
+            Asked::Place(one) => slides.extend(owner(one).map(|at| place(at, one))),
+            Asked::Room(one) => slides.extend(owner(one).map(|at| room(at, one))),
+            Asked::List(name) => slides.push(Slide::List(name.to_owned())),
         }
     }
     slides
@@ -94,35 +93,6 @@ pub fn slides(names: &[String], turn: u64, library: &Library, snapshot: &Snapsho
 fn projects(turn: u64, entries: usize, of: usize) -> impl Iterator<Item = usize> {
     let first = turn.checked_rem(of as u64).unwrap_or(0) as usize * entries;
     (first..first + entries.min(of)).map(move |at| at % of)
-}
-
-/// What `slides` calls the screen a person means by `name`: one of the names of `show`, or the file
-/// of a place, of a room or of a foe. A place comes before the room of the same name.
-pub fn full_name(name: &str, library: &Library) -> Result<String, String> {
-    let ways = [
-        name.to_owned(),
-        format!("places/{name}"),
-        format!("rooms/{name}"),
-    ];
-    if let Some(way) = ways.into_iter().find(|way| is_screen(way, library)) {
-        return Ok(way);
-    }
-    let foe = name.strip_prefix("foes/").unwrap_or(name);
-    if library.foes.contains_key(foe) {
-        return Ok(format!("foes/{foe}"));
-    }
-    let list = |names: BTreeSet<&String>| {
-        let names: Vec<_> = names.into_iter().map(String::as_str).collect();
-        names.join(", ")
-    };
-    let lists = list(library.lists.keys().collect());
-    let places = list(library.places.keys().chain(library.rooms.keys()).collect());
-    let foes = list(library.foes.keys().collect());
-    let others = NOT_LISTS.join(", ");
-    Err(format!(
-        "no screen is called {name:?}; use {others}, {lists}, a place ({places}), its room as \
-         rooms/tower, or a foe ({foes})"
-    ))
 }
 
 /// By the name that asks for it.
@@ -295,8 +265,8 @@ mod tests {
     use crate::kinds::{Hero, check};
     use crate::paint::tests::cell;
     use crate::palette::Ink;
-    use crate::screen::Letter;
-    use std::collections::BTreeMap;
+    use crate::screen::{Letter, NOT_LISTS};
+    use std::collections::{BTreeMap, BTreeSet};
     use std::time::Instant;
 
     /// A place with its room for each project of the example, and some foes. What comes with the
@@ -669,7 +639,7 @@ mod tests {
     }
 
     #[test]
-    fn a_screen_is_found_by_a_short_name() {
+    fn what_is_told_of_a_screen_asks_for_it() {
         let mut library = library();
         let crypt = library.rooms["hold"].clone();
         library.rooms.insert("crypt".to_owned(), crypt);
@@ -677,39 +647,21 @@ mod tests {
         let bug = Slide::Fight("bug".to_owned());
         for (short, full, slide) in [
             ("tower", "places/tower", place(5, "tower")),
-            ("places/tower", "places/tower", place(5, "tower")),
             ("rooms/tower", "rooms/tower", room(5, "tower")),
             ("crypt", "rooms/crypt", room(0, "crypt")),
-            ("bug", "foes/bug", bug.clone()),
-            ("foes/bug", "foes/bug", bug),
+            ("bug", "foes/bug", bug),
             ("title", "title", Slide::Title),
             ("chart", "chart", Slide::Chart),
             ("spells", "spells", Slide::List("spells".to_owned())),
         ] {
-            let found = full_name(short, &library).unwrap();
-            assert_eq!(found, full);
-            // What is told of a screen is enough to ask for it.
             assert_eq!(slide.to_string(), full);
-            assert_eq!(slides(&[found], 0, &library, &snapshot), [slide]);
+            for name in [short, full] {
+                let shown = slides(&owned(&[name]), 0, &library, &snapshot);
+                assert_eq!(shown, std::slice::from_ref(&slide), "{name}");
+            }
         }
         for all in NOT_LISTS {
-            assert_eq!(full_name(all, &library).unwrap(), all);
             assert_ne!(slides(&owned(&[all]), 0, &library, &snapshot), [], "{all}");
-        }
-        for wrong in [
-            "towr",
-            "foes/tower",
-            "places/crypt",
-            "fight/bug",
-            "title/fire",
-            "foes/",
-            "",
-        ] {
-            let what = full_name(wrong, &library).unwrap_err();
-            assert!(what.starts_with(&format!("no screen is called {wrong:?}")));
-            for known in ["title", "chart", "party", "crypt", "tower", "bug"] {
-                assert!(what.contains(known), "{known}: {what}");
-            }
         }
     }
 

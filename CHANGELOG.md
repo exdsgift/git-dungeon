@@ -6,6 +6,12 @@ All notable changes to git-dungeon are recorded here, following
 
 ## [Unreleased]
 
+### Added
+
+- `show` takes every name that `--screen` does: `foes/bug` for the fight with one foe,
+  and the name of a file alone, as `tower` or `bug`. The names it took before mean what
+  they did.
+
 ## [0.1.0] - 2026-12-30
 
 ### Added

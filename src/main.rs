@@ -14,6 +14,7 @@ mod game;
 mod grid;
 mod kinds;
 mod languages;
+mod names;
 mod noise;
 mod paint;
 mod palette;
@@ -259,9 +260,10 @@ fn load(options: &Options) -> Result<(Library, Config), Box<dyn Error>> {
     let file = options.config.as_deref();
     let mut config = Config::load(file.unwrap_or(Path::new(CONFIG_FILE)), &library)?;
     if let Some(name) = &options.screen {
+        names::find(name, &library)?;
         config.pictures = vec![Picture {
             file: GIF_FILE.to_owned(),
-            show: vec![show::full_name(name, &library)?],
+            show: vec![name.clone()],
         }];
     }
     Ok((library, config))
@@ -552,7 +554,7 @@ mod tests {
                     config: path("wrong.toml"),
                     ..login()
                 },
-                "wrong.toml, show: \"towr\" is no screen",
+                "wrong.toml, show: no screen is called \"towr\"",
             ),
             (
                 Options {

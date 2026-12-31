@@ -2,10 +2,11 @@
 
 use crate::agents::{self, AUTO};
 use crate::kinds::Hero;
+use crate::names;
 use crate::palette::Ink;
-use crate::screen::{Check, Library, NOT_LISTS, Problems, parse, table_only, unreadable};
+use crate::screen::{Check, Library, Problems, parse, table_only, unreadable};
 use serde::Deserialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::{fs, io};
 
@@ -102,8 +103,8 @@ struct RawPicture {
 }
 
 impl Config {
-    /// What `path` says; a file that is not there says nothing. The places and lists it names
-    /// must be in `library`.
+    /// What `path` says; a file that is not there says nothing. The places and screens it
+    /// names must be in `library`.
     pub fn load(path: &Path, library: &Library) -> Result<Config, Problems> {
         let name = path.display().to_string();
         let text = match fs::read_to_string(path) {
@@ -256,16 +257,6 @@ fn in_a_name(c: char) -> bool {
     c.is_ascii_alphanumeric() || "-_.".contains(c)
 }
 
-/// Whether a `show` can have this name.
-pub fn is_screen(name: &str, library: &Library) -> bool {
-    match name.split_once('/') {
-        Some(("places", one)) => library.places.contains_key(one),
-        // A place without a room of its own borrows one.
-        Some(("rooms", one)) => library.rooms.contains_key(one) || library.places.contains_key(one),
-        _ => NOT_LISTS.contains(&name) || library.lists.contains_key(name),
-    }
-}
-
 /// Checks the names of a `show`.
 fn screens(check: &mut Check, key: &str, names: &[String], library: &Library) {
     if names.is_empty() {
@@ -275,25 +266,7 @@ fn screens(check: &mut Check, key: &str, names: &[String], library: &Library) {
         );
     }
     for name in names {
-        let known = is_screen(name, library);
-        let place_or_room = name.split_once('/');
-        if let Some((kind @ ("places" | "rooms"), _)) = place_or_room
-            && !known
-        {
-            let mut known: BTreeSet<_> = library.places.keys().collect();
-            if kind == "rooms" {
-                known.extend(library.rooms.keys());
-            }
-            let known: Vec<_> = known.into_iter().map(String::as_str).collect();
-            let known = known.join(", ");
-            let what = format!("{name:?} names no place; write {kind}/ and one of {known}");
-            check.wrong(key, what);
-        } else if !known {
-            let lists: String = library.lists.keys().map(|n| format!("{n}, ")).collect();
-            let others = NOT_LISTS.join(", ");
-            let what = format!(
-                "{name:?} is no screen; use {others}, {lists}or one place or room as places/tower"
-            );
+        if let Err(what) = names::find(name, library) {
             check.wrong(key, what);
         }
     }
@@ -347,6 +320,7 @@ fn pictures(
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use std::collections::BTreeSet;
     use std::path::PathBuf;
 
     fn library() -> Library {
@@ -373,7 +347,7 @@ pub mod tests {
     }
 
     /// The names of the screens there are, as a message lists them.
-    fn names<'a>(known: impl Iterator<Item = &'a String>) -> String {
+    fn list<'a>(known: impl Iterator<Item = &'a String>) -> String {
         let known: BTreeSet<&str> = known.map(String::as_str).collect();
         Vec::from_iter(known).join(", ")
     }
@@ -445,6 +419,20 @@ pub mod tests {
     }
 
     #[test]
+    fn a_show_takes_whatever_one_screen_can_be_asked_by() {
+        let names = [
+            "tower",
+            "rooms/cells",
+            "bug",
+            "foes/leak",
+            "party",
+            "project",
+        ];
+        let config = load("short", format!("show = {names:?}")).unwrap();
+        assert_eq!(config.pictures[0].show, names);
+    }
+
+    #[test]
     fn mistakes_are_named() {
         let text = r#"
 show = ["potions", "places/swamp", "rooms"]
@@ -476,20 +464,16 @@ file = "a b?.gif"
 file = "..gif"
 "#;
         let found = load("mistakes", text).unwrap_err().to_string();
-        let lists = names(library().lists.keys());
-        let screens = format!(
-            "is no screen; use title, project, place, room, chart, fight, {lists}, or one place or \
-             room as places/tower"
-        );
-        let places = names(library().places.keys());
+        let screen = |name: &str| names::find(name, &library()).unwrap_err();
+        let places = list(library().places.keys());
         let colours = crate::palette::NAMES.map(|n| n.0).join(", ");
         let agents = agents::AGENTS.each_ref().map(|a| a.id).join(", ");
         let name = "is no file name; use letters, digits, \"-\", \"_\" and \".\", \
                     beginning with a letter or digit and ending in .gif";
         let expected = [
-            format!("show: \"potions\" {screens}"),
-            format!("show: \"places/swamp\" names no place; write places/ and one of {places}"),
-            format!("show: \"rooms\" {screens}"),
+            format!("show: {}", screen("potions")),
+            format!("show: {}", screen("places/swamp")),
+            format!("show: {}", screen("rooms")),
             "projects: \"atlas\" is no project; write \"auto\" or owner/name".to_owned(),
             "projects: \"@octo/map\" is no project; write \"auto\" or owner/name".to_owned(),
             "projects: \"octo/a b\" is no project; write \"auto\" or owner/name".to_owned(),
@@ -503,7 +487,7 @@ file = "..gif"
             "languages.\"Zig\": \"ab\" is not one glyph".to_owned(),
             format!("languages.\"Zig\": \"purple\" is no colour; use one of {colours}"),
             format!("picture 1: \"out/a.gif\" {name}"),
-            format!("picture 1, show: \"nothing\" {screens}"),
+            format!("picture 1, show: {}", screen("nothing")),
             format!("picture 2: \"b.png\" {name}"),
             "picture 2, show: it names no screen; write at least one, or leave it out".to_owned(),
             "picture 4: \"C.gif\" is written by another picture; choose another name".to_owned(),
@@ -539,8 +523,7 @@ file = "..gif"
     #[test]
     fn mistakes_that_toml_would_put_badly_are_put_in_our_words() {
         let above = "move it above the first table";
-        let library = library();
-        let rooms = names(library.places.keys().chain(library.rooms.keys()));
+        let cased = names::find("rooms/Tower", &library()).unwrap_err();
         let quotes = "a name with spaces or signs needs quotes, as in \"C#\"";
         for (test, text, what) in [
             (
@@ -604,7 +587,7 @@ file = "..gif"
             (
                 "case",
                 "show = [\"rooms/Tower\"]",
-                format!("show: \"rooms/Tower\" names no place; write rooms/ and one of {rooms}"),
+                format!("show: {cased}"),
             ),
         ] {
             let found = load(test, text).unwrap_err().to_string();
