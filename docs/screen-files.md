@@ -375,6 +375,10 @@ In `[item]` and `[cursor]`, `at` counts from the corner of the item, and may be 
 it stays on the screen. The title, the `[[art]]` and the `[[text]]` of the whole screen speak of the
 active item: `{language.name}` there is the language the cursor is on.
 
+In a list of agents what is [new](configuration.md#what-is-new-since-the-last-game) shows by itself: a number that
+has gone up gleams, and an arrow comes after it if the cell there is free. The `♡` just before `{agent.hearts}` fills, a
+text that is only `{agent.glyph}` hops, and the light of the streak starts from a `⟁` on the frame.
+
 Then name the list in `dungeon.toml`:
 
 ```toml dungeon.toml

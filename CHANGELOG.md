@@ -29,6 +29,13 @@ All notable changes to git-dungeon are recorded here, following
   night, one for the whole game. Snow is likelier from December to February, by the date of
   the reading. `--screen`, and the names `places/NAME` and `rooms/NAME`, always show the
   plain place and room.
+- What is new since the last game happens in this one, two things at most: a star falls by the
+  chest of its project, the party beats the skull of an issue that was closed, a new floor has
+  its stairs, the door of a new project's place opens, levels go up and hearts fill on the
+  party screen, the light of the torch runs along the frame at 7, 30, 100 and 365 days, and the
+  blow of the best day of eight weeks is of gold. A star, an issue, a new project and what is
+  about an agent wait for a game that has their screen. The first game after the update has
+  none, and neither has what is asked for by its name.
 - The slots `{streak}`, `{floor}` and `{agent.level}`, for screens of your own: the days
   with contributions since the last seven empty ones in a row, a floor for every seven
   of those days, and the level of an agent, from the pull requests it signed. Floors and
@@ -136,7 +143,8 @@ All notable changes to git-dungeon are recorded here, following
 - In the library, `collect` also takes the places of the projects known, and also returns
   what became of them: the names that are gone, and those that changed. `Snapshot` has `progress`, what an earlier run left,
   and `advance`, which goes on from it. It also has `seen`, with `compare` before the games of
-  a run and `remember` after them; `told` says what a game tells of what is new.
+  a run and `remember` after them, which takes what `play` now returns besides the pictures:
+  what the game told of what is new.
 
 ## [0.1.0] - 2026-12-30
 

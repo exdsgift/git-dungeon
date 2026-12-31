@@ -10,6 +10,7 @@ when that file changes on the main branch.
 - [Which agents](#which-agents)
 - [How a project gets its place](#how-a-project-gets-its-place)
 - [Encounters and weather](#encounters-and-weather)
+- [What is new since the last game](#what-is-new-since-the-last-game)
 - [In the workflow](#in-the-workflow)
 - [On the command line](#on-the-command-line)
 - [What is read](#what-is-read)
@@ -146,10 +147,11 @@ along. Two games running never have the same one. In a room that has a file, shi
 where nothing else is.
 
 **Weather.** Half of the games are clear. In the others there is rain, snow, fog or night over the places, the same
-for the whole game. Snow is likelier from December to February.
+for the whole game. Snow is likelier from December to February. Where there is
+[something new](#what-is-new-since-the-last-game) a room has no encounter, and the day a new place opens is clear.
 
-Whatever you ask for by the name of its file, as `places/tower` or `rooms/tower`, is plain, without weather or
-encounter. So is all that `--screen` shows, `place` and `room` too: whoever draws a place sees what they drew.
+Whatever you ask for by the name of its file, as `places/tower` or `rooms/tower`, is plain, without weather,
+encounter or news. So is all that `--screen` shows, `place` and `room` too: whoever draws a place sees what they drew.
 
 ## How far you have come
 
@@ -184,6 +186,26 @@ version of git-dungeon that does not know them, or if they are damaged.
 Beside them, under `seen`, is what the last games showed: your numbers on the day before, the levels and hearts of
 the agents, and of your six projects the stars, the open issues and whether anybody has seen their place yet. It is
 there to tell what is new, and without it, or after the same events as above, nothing is new until the next day.
+
+## What is new since the last game
+
+What happened to you since the last game happens in this one:
+
+| What happened                                       | What you see                                                                | On which screen    |
+| --------------------------------------------------- | --------------------------------------------------------------------------- | ------------------ |
+| Yesterday was your best day of the last eight weeks | The blow of that day is of gold                                             | The fight          |
+| A project that no game had shown                    | The door of its place opens for the first time                              | Its place          |
+| The streak has reached 7, 30, 100 or 365 days       | The light of the torch runs along the frame                                 | The party          |
+| You are on a new floor                              | The party comes down the stairs. In a new zone the rock changes its colours | The first room     |
+| Your level has gone up, or that of an agent         | The number goes up, with an arrow beside it                                 | The party          |
+| Another heart with an agent                         | It fills, and the agent hops                                                | The party          |
+| An issue was closed                                 | The party beats a skull, which vanishes                                     | The project's room |
+| A project got a star                                | It falls beside the chest, and counts                                       | The project's room |
+
+A game shows two of them at most, the first in this order, and only those that have their screen in it. What is about
+a project or an agent waits for a game with that screen; the rest is lost. Another game in the same day has the same
+news. There are none in the first game, in one played while GitHub cannot be read, and in what you ask for by name:
+`--screen`, `places/NAME` and `rooms/NAME`. In a week of rest nobody strikes, so no blow is of gold.
 
 ## How a fight looks
 
