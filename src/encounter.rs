@@ -162,7 +162,7 @@ fn spots(room: &Room, visit: &Visit, encounter: Encounter) -> Vec<(i32, Vec<Cell
                 let cells = (top..top + 3).flat_map(|y| (left..left + 3).map(move |x| (x, y)));
                 let cells: Vec<Cell> = cells.collect();
                 let (far, step) = nearest(&cells)?;
-                Some((far, cells, step)).filter(|_| far <= 3)
+                (far <= 3).then_some((far, cells, step))
             };
             everywhere()
                 .filter(|&cell| is_open(cell))
@@ -194,7 +194,7 @@ fn spots(room: &Room, visit: &Visit, encounter: Encounter) -> Vec<(i32, Vec<Cell
             };
             let near = |cells: [Cell; 3]| {
                 let (far, step) = nearest(&cells[..1])?;
-                Some((far, cells.to_vec(), step)).filter(|_| far <= 4)
+                (far <= 4).then_some((far, cells.to_vec(), step))
             };
             let walls = room.place.map.spots(Letter::Wall).into_iter();
             walls.flat_map(niche).filter_map(near).collect()
