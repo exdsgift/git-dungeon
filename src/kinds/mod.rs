@@ -78,12 +78,12 @@ pub fn check(scene: &Scene, over: &[(i32, i32)]) {
 
     let mut empty = Grid::new();
     paint::border(&mut empty, (0, 0), (SIDE, SIDE), Ink::KHAKI);
+    // What `put` draws for a character the font lacks.
+    let missing = shape('?').unwrap().index;
     assert!(!scene.frames.is_empty());
     for (t, grid) in scene.frames.iter().enumerate() {
         for (x, y) in (0..SIDE * SIDE).map(|at| (at % SIDE, at / SIDE)) {
             let cell = grid.get(x, y).unwrap();
-            // What `put` draws for a character the font lacks.
-            let missing = shape('?').unwrap().index;
             assert_ne!(cell.glyph, missing, "moment {t}, cell {x}, {y}");
             // The title may cover the top of the frame, but not its corners.
             let is_frame = x == 0 || x == SIDE - 1 || y == SIDE - 1;
