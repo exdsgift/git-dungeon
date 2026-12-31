@@ -161,6 +161,13 @@ of the same name always have your room. It is written as a place, with these dif
 | `wall`  | never  | A room draws its walls by itself, as double lines                                                             |
 
 - The four columns by three rows at the top left are rock, `>`: the minimap goes there.
+- The [floor](configuration.md#how-far-you-have-come) is written below it, on row 4 from column 1: `↓7`, `↓46`,
+  and from 100 on the number alone. Leave rock in three cells there to see it; with anything else in the
+  cells it needs, also a picture or a text, it is left out.
+- `floor` is the colour of the floor in the caves, that is on floors 1 to 10, 41 to 50 and so on. In the other
+  [zones](configuration.md#how-far-you-have-come) the rock, the walls, the ground and the floor have the
+  colours of the zone. Your things keep theirs, but for one
+  with the colour of the ground there, teal, indigo or clay, which turns khaki.
 - Leave out `&` and `@`, which are refused: you and the first two agents walk the path.
 - Water is indigo in its first row and blue below it.
 - The chest opens and shows a star in the cell above, if the project has any. Leave that cell free.
@@ -302,7 +309,7 @@ blink = "stone"
 | `center` | no     | With `true`, the column of `at` is its middle                                                            |
 | `shine`  | no     | With `true`, a gleam runs over the letters                                                               |
 | `blink`  | no     | A colour it takes for 3 moments out of 12, `"black"` to disappear. Rows blink at different times         |
-| `zero`   | no     | A colour for when all the numbers its slots give are zero                                                |
+| `zero`   | no     | A colour for when all the numbers its slots give are zero. A flame `⟁` stands still then                 |
 
 A text that starts inside the frame has the columns from 1 to 14, one on the frame all 16. If the data
 make it too long, the name in it is shortened and ends in `…`, and what follows the name stays. Words
@@ -454,6 +461,8 @@ A slot is a name between braces that your data fill. Used where it means nothing
 | `{agent.glyph}`      | Its portrait, one character                                               | lists of agents  |
 | `{agent.ink}`        | Its colour                                                                | lists of agents  |
 | `{agent.level}`      | Its level, from 1 up: the square root of the pull requests it signed      | lists of agents  |
+| `{agent.rank.ink}`   | The colour of its rank: ash, wood from level 5, ice from 10, gold from 15 | lists of agents  |
+| `{agent.rank.glyph}` | `★` from level 15, nothing before                                         | lists of agents  |
 | `{agent.merged}`     | Your merged pull requests it signed                                       | lists of agents  |
 | `{agent.hearts}`     | Its hearts, from 0 to 5: one at 1, 5, 20, 50 and 100 merged pull requests | lists of agents  |
 | `{language.name}`    | The language; JavaScript and TypeScript are `JS` and `TS`                 | lists of languages |
@@ -462,9 +471,9 @@ A slot is a name between braces that your data fill. Used where it means nothing
 | `{language.percent}` | Its part of your code, from 0 to 100                                      | lists of languages |
 | `{page}`, `{pages}`  | The page shown, and how many there are                                    | lists            |
 
-- `{agent.ink}` and `{language.ink}` go where the name of a colour goes, alone between the quotes:
+- `{agent.ink}`, `{agent.rank.ink}` and `{language.ink}` go where the name of a colour goes, alone between the quotes:
   `ink`, `blink`, `zero`, `box_ink`, `box_active`.
-- `{agent.glyph}` and `{language.glyph}` go in a text, not in a `title`.
+- `{agent.glyph}`, `{agent.rank.glyph}` and `{language.glyph}` go in a text, not in a `title`.
 - A `count` takes one slot that is a number. `{year}` is not one.
 
 ## Colours

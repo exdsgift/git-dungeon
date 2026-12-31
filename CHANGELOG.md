@@ -24,6 +24,19 @@ All notable changes to git-dungeon are recorded here, following
   with contributions since the last seven empty ones in a row, a floor for every seven
   of those days, and the level of an agent, from the pull requests it signed. Floors and
   levels never go down.
+- Zones: every ten floors the rooms change their colours, from caves to roots, ice and
+  embers, and then from the caves again. It holds for every room, yours too: rock, walls,
+  ground and floor take the colours of the zone. In the caves, on floors 1 to 10, 41 to 50
+  and so on, the floor has the colour its file says. A thing that would look like the
+  ground of a zone turns khaki, and so does a `hero`, in the caves too.
+- The floor you are on is written in the rooms, below the minimap: `↓46`, and from floor 100
+  on the number alone. A room of yours that has something there does not show it.
+- The party shows the level of each agent beside its hearts, and its rank as the colour of
+  its box: bronze from level 5, silver from 10, gold with a star from 15. The torch beside
+  your level is your streak, and is out when that is 0. A `party.toml` of yours stays as it
+  is.
+- The slots `{agent.rank.ink}` and `{agent.rank.glyph}`, for lists of your own: the colour of
+  the rank, and the star of the highest.
 - `dungeon.json` keeps how far you have come, under `progress`, and each run goes on
   from there. One without it, as 0.1.0 wrote, is still read: the first run counts the
   last year.
@@ -72,6 +85,9 @@ All notable changes to git-dungeon are recorded here, following
 
 ### Changed
 
+- The box of the active agent is no longer lit: it has the colour of the rank, and the
+  cursor tells who is active.
+- A flame `⟁` in a text stands still while the text has the colour of its `zero`.
 - What your week was like decides how the fight ends. Beside your usual week, the middle one
   of the eight before, it is a triumph from one and a half times on, a retreat below two
   fifths and a rest below one fifth; else it is a victory, also if you are new or did

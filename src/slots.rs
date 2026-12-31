@@ -5,6 +5,14 @@ use crate::grid::letters;
 use crate::palette::Ink;
 use crate::screen::{Kind, Of, Tint};
 
+/// The ranks of an agent: the level each begins at, and its ink.
+const RANKS: [(u32, Ink); 4] = [
+    (0, Ink::ASH),
+    (5, Ink::WOOD),
+    (10, Ink::ICE),
+    (15, Ink::GOLD),
+];
+
 /// An agent, as a screen shows it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pal {
@@ -71,6 +79,7 @@ impl Scope<'_> {
         let ink = match tint {
             Tint::Ink(ink) => Some(*ink),
             Tint::Slot(slot) if slot == "agent.ink" => self.agent.map(|agent| agent.ink),
+            Tint::Slot(slot) if slot == "agent.rank.ink" => self.rank().map(|rank| RANKS[rank].1),
             Tint::Slot(slot) if slot == "language.ink" => self.language.map(|spoken| spoken.ink),
             Tint::Slot(slot) => unreachable!("{slot} gives no ink"),
         };
@@ -89,6 +98,17 @@ impl Scope<'_> {
         !numbers.is_empty() && numbers.iter().all(|n| n.as_deref() == Some("0"))
     }
 
+    /// The level of the agent.
+    fn agent_level(&self) -> Option<u32> {
+        Some(self.snapshot.come().agent(self.agent?.id))
+    }
+
+    /// The agent's rank, as a place in [`RANKS`].
+    fn rank(&self) -> Option<usize> {
+        let level = self.agent_level()?;
+        RANKS.iter().rposition(|&(from, _)| level >= from)
+    }
+
     fn value(&self, slot: &str) -> Option<String> {
         Some(match slot {
             "login" => self.snapshot.login.clone(),
@@ -104,7 +124,9 @@ impl Scope<'_> {
             "repo.language" => self.repo?.language.clone()?,
             "agent.name" => self.agent?.name.clone(),
             "agent.glyph" => self.agent?.glyph.to_string(),
-            "agent.level" => self.snapshot.come().agent(self.agent?.id).to_string(),
+            "agent.level" => self.agent_level()?.to_string(),
+            // Only the highest has more than its ink.
+            "agent.rank.glyph" if self.rank()? == RANKS.len() - 1 => "★".to_owned(),
             "agent.hearts" => self.agent?.hearts.to_string(),
             "agent.merged" => self.agent?.merged.to_string(),
             "language.name" => self.language?.name.clone(),
@@ -147,6 +169,8 @@ pub fn allowed(kind: Kind) -> &'static [&'static str] {
             "agent.glyph",
             "agent.ink",
             "agent.level",
+            "agent.rank.ink",
+            "agent.rank.glyph",
             "agent.hearts",
             "agent.merged",
             "page",
@@ -218,6 +242,38 @@ pub fn cut(text: &str, width: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::data::Usage;
+    use crate::kinds::tests::{pals, profile};
+
+    #[test]
+    fn an_agent_rises_in_rank_at_the_levels_5_10_and_15() {
+        let pal = &pals(1)[0];
+        for (level, ink, glyph) in [
+            (1, Ink::ASH, ""),
+            (4, Ink::ASH, ""),
+            (5, Ink::WOOD, ""),
+            (9, Ink::WOOD, ""),
+            (10, Ink::ICE, ""),
+            (14, Ink::ICE, ""),
+            (15, Ink::GOLD, "★"),
+            (300, Ink::GOLD, "★"),
+        ] {
+            let mut snapshot = Snapshot::example();
+            snapshot.agents = vec![Usage {
+                agent: pal.id.to_owned(),
+                pull_requests: level * level,
+                merged: 0,
+            }];
+            let scope = Scope {
+                agent: Some(pal),
+                ..profile(&snapshot)
+            };
+            assert_eq!(scope.fill("{agent.level}"), level.to_string());
+            let shown = scope.tint(&Tint::Slot("agent.rank.ink".to_owned()));
+            assert_eq!(shown, ink, "{level}");
+            assert_eq!(scope.fill("{agent.rank.glyph}"), glyph, "{level}");
+        }
+    }
 
     #[test]
     fn slots_take_their_words_from_the_data() {
@@ -277,7 +333,7 @@ mod tests {
             for &slot in allowed(kind) {
                 if slot.ends_with(".ink") {
                     scope.tint(&Tint::Slot(slot.to_owned()));
-                } else {
+                } else if slot != "agent.rank.glyph" {
                     assert_ne!(scope.fill(&format!("{{{slot}}}")), "", "{slot}");
                 }
             }

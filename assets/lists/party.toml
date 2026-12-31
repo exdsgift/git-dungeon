@@ -8,12 +8,14 @@ every = 12     # how many moments an item stays active
 
 [item]
 box = [3, 3]
-box_ink = "ash"
-box_active = "khaki"
+box_ink = "{agent.rank.ink}"
+box_active = "{agent.rank.ink}"
 text = [
   { at = [1, 1], ink = "{agent.ink}", say = "{agent.glyph}" },
   { at = [4, 0], ink = "{agent.ink}", say = "{agent.name}" },
-  { at = [4, 1], ink = "wine", say = "♡{agent.hearts}", zero = "dusk" },
+  { at = [3, 0], ink = "gold", say = "{agent.rank.glyph}", blink = "cream" },
+  { at = [4, 1], ink = "cream", say = "Ŀ{agent.level}" },
+  { at = [8, 1], ink = "wine", say = "♡{agent.hearts}", zero = "dusk" },
   # The number is written twice, to have a dagger of another ink.
   { at = [4, 2], ink = "gold", say = "†{agent.merged}", zero = "ash" },
   { at = [5, 2], ink = "cream", say = "{agent.merged}", zero = "ash" },
@@ -57,6 +59,19 @@ say = " {login} "
 at = [2, 1]
 ink = "cream"
 say = " {login}"
+
+# The torch of the streak, out at zero. Its number is written again too.
+[[text]]
+at = [6, 0]
+ink = "pink"
+say = "⟁{streak}"
+zero = "ash"
+
+[[text]]
+at = [7, 0]
+ink = "cream"
+say = "{streak}"
+zero = "ash"
 
 [[text]]
 at = [12, 0]

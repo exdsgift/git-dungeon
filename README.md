@@ -133,13 +133,20 @@ Woods and water are scenery. The rest stands for something real.
     <td align="center" width="56"><img src="docs/glyphs/bug.png" width="30" alt="" /></td>
     <td><b>The foe of the week.</b> On each of the last seven whole days, the party strikes it with your contributions</td>
   </tr>
+  <tr>
+    <td align="center" width="56"><img src="docs/glyphs/floor.png" width="30" alt="" /></td>
+    <td><b>The floor</b> you are on: one deeper for every 7 days with contributions, never back up</td>
+    <td align="center" width="56"><img src="docs/glyphs/torch.png" width="30" alt="" /></td>
+    <td><b>Your streak</b>, in days with contributions. Only 7 empty days in a row put the torch out</td>
+  </tr>
 </table>
 
 ## Places
 
 Every project gets one of these, and keeps it. You see it from above, then the party goes in. The room
 inside is a new one each time: a hall, a cave or twin chambers, a library, a crypt or a garden, with a
-chest to find.
+chest to find. Every ten floors the rooms change their colours: caves, roots, ice, embers, and then
+caves again.
 
 <table>
   <tr>
@@ -220,6 +227,9 @@ eats everything.
 
 The agents found in your public pull requests join by themselves. You can also
 [name them](docs/configuration.md#which-agents): `agents = "auto, codex"` adds Codex to the ones found.
+
+Each has a level, which grows with the pull requests it signed. Its box turns bronze at level 5, silver at 10,
+and gold with a star at 15.
 
 ## Make it yours
 

@@ -33,7 +33,7 @@ fn moment(title: &Title, scope: &Scope, pals: &[Pal], hero: &Hero, t: usize) -> 
     let mut grid = Grid::new();
     paint::water(&mut grid, &super::cells(map, Letter::Water), place.seed, t);
     paint::wall(&mut grid, map, place.wall, place.seed);
-    super::land(&mut grid, place, &(&shaded | &paint::shaded(map)), t);
+    super::land(&mut grid, place, &(&shaded | &paint::shaded(map)), None, t);
     glow(&mut grid, title, &shaded, t);
     for (i, ((x, y), glyph, ink)) in figures.into_iter().enumerate() {
         paint::creature(&mut grid, x, y, glyph, ink, super::steps(t, i, 4, i * 5));
