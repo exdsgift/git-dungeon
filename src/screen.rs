@@ -8,7 +8,7 @@ use crate::palette::Ink;
 pub use check::{Check, parse};
 pub(crate) use raw::table_only;
 use read::read;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt::{self, Write as _};
 use std::path::Path;
@@ -122,6 +122,8 @@ pub struct Library {
     pub(crate) titles: BTreeMap<String, Title>,
     pub(crate) places: BTreeMap<String, Place>,
     pub(crate) rooms: BTreeMap<String, Room>,
+    /// Which of the rooms are files of one's own, and not shipped.
+    pub(crate) own_rooms: BTreeSet<String>,
     pub(crate) lists: BTreeMap<String, List>,
     pub(crate) fights: BTreeMap<String, Fight>,
     pub(crate) foes: BTreeMap<String, Foe>,
@@ -378,7 +380,10 @@ impl Library {
                 }
             }
         }
-        let library = Library::read(&files, &mut found);
+        let mut library = Library::read(&files, &mut found);
+        let own = files[SHIPPED.len()..].iter();
+        let rooms = own.filter_map(|(path, _)| path.strip_suffix(".toml")?.rsplit_once("/rooms/"));
+        library.own_rooms = rooms.map(|(_, name)| name.to_owned()).collect();
         let misplaced = library.misplaced(&files[SHIPPED.len()..], &found);
         found.extend(misplaced);
         if found.is_empty() {
@@ -407,6 +412,7 @@ impl Library {
             titles: BTreeMap::new(),
             places: BTreeMap::new(),
             rooms: BTreeMap::new(),
+            own_rooms: BTreeSet::new(),
             lists: BTreeMap::new(),
             fights: BTreeMap::new(),
             foes: BTreeMap::new(),

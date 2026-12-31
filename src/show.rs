@@ -3,6 +3,7 @@
 use crate::agents;
 use crate::config::Config;
 use crate::data::{Repo, Snapshot};
+use crate::dig;
 use crate::game;
 use crate::grid::Grid;
 use crate::kinds::list::{self, Items};
@@ -28,6 +29,11 @@ pub enum Slide {
         project: usize,
         room: String,
     },
+    /// A room made for this project in this game, which no file has.
+    Dug {
+        project: usize,
+        room: Box<Room>,
+    },
     List(String),
     Chart,
     /// The fight with this foe.
@@ -48,6 +54,7 @@ pub fn slides(names: &[String], turn: u64, library: &Library, snapshot: &Snapsho
         let room = room_of(place, &repos[project], library).to_owned();
         Slide::Room { project, room }
     };
+    let next_room = |project, place| next_room(project, place, turn, library, snapshot);
     // A place named by hand is that of the project it belongs to, or else of the first.
     let owner = |one: &str| {
         let own = places.iter().position(|&place| place == one);
@@ -79,11 +86,11 @@ pub fn slides(names: &[String], turn: u64, library: &Library, snapshot: &Snapsho
             Asked::Foe(foe) => slides.push(Slide::Fight(foe.to_owned())),
             Asked::NextProject => {
                 if let Some((at, own)) = next.next() {
-                    slides.extend([place(at, own), room(at, own)]);
+                    slides.extend([place(at, own), next_room(at, own)]);
                 }
             }
             Asked::NextPlace => slides.extend(next.next().map(|(at, own)| place(at, own))),
-            Asked::NextRoom => slides.extend(next.next().map(|(at, own)| room(at, own))),
+            Asked::NextRoom => slides.extend(next.next().map(|(at, own)| next_room(at, own))),
             Asked::Place(one) => slides.extend(owner(one).map(|at| place(at, one))),
             Asked::Room(one) => slides.extend(owner(one).map(|at| room(at, one))),
             Asked::List(name) => slides.push(Slide::List(name.to_owned())),
@@ -107,6 +114,8 @@ impl fmt::Display for Slide {
             Slide::Title(_) => f.write_str("title"),
             Slide::Place { place, .. } => write!(f, "places/{place}"),
             Slide::Room { room, .. } => write!(f, "rooms/{room}"),
+            // It has no file to ask for: the next one is another.
+            Slide::Dug { .. } => f.write_str("room"),
             Slide::List(name) => f.write_str(name),
             Slide::Chart => f.write_str("chart"),
             Slide::Fight(foe) => write!(f, "foes/{foe}"),
@@ -122,15 +131,59 @@ fn place_of<'a>(repo: &Repo, library: &'a Library, snapshot: &'a Snapshot) -> &'
     given.or_else(first).expect("some places are shipped")
 }
 
+/// The room of a project, which has this place, in a game: one's own for the place whenever there is
+/// one, else one that nobody has seen, and in one game out of seven a shipped one.
+fn next_room(
+    project: usize,
+    place: &str,
+    turn: u64,
+    library: &Library,
+    snapshot: &Snapshot,
+) -> Slide {
+    let repo = &snapshot.repos[project];
+    let file = |room: &str| {
+        let room = room.to_owned();
+        Slide::Room { project, room }
+    };
+    if library.own_rooms.contains(place) {
+        return file(place);
+    }
+    let person = format!("{} {}", snapshot.login, repo.name);
+    // The shipped ones take turns, one every seven games: none comes back before all the others.
+    let (seven, game) = (turn / 7, turn % 7);
+    let chance = hash(&person);
+    if (noise(chance, seven as u32) * 7.0) as u64 == game {
+        let rooms = shipped("rooms");
+        let room = rooms[((chance as u64 + seven) % rooms.len() as u64) as usize];
+        // One of the same name in the folder is for its place only.
+        if !library.own_rooms.contains(room) {
+            return file(room);
+        }
+    }
+    let seed = hash(&format!("{person} {} {turn}", snapshot.collected));
+    match dig::room(seed) {
+        Some(room) => {
+            let room = Box::new(room);
+            Slide::Dug { project, room }
+        }
+        None => file(room_of(place, repo, library)),
+    }
+}
+
+/// A number that depends only on the text, from 0 up to the largest there is in 32 bits.
+fn hash(text: &str) -> i64 {
+    let mix = |hash, byte| (noise(hash, u32::from(byte)) * f64::from(u32::MAX)) as i64;
+    text.bytes().fold(0, mix)
+}
+
 /// The room of a place. One without a room borrows a shipped one, which depends on the project
 /// alone: it stays the same when others come and go.
 fn room_of<'a>(place: &'a str, repo: &Repo, library: &Library) -> &'a str {
     if library.rooms.contains_key(place) {
         return place;
     }
-    let mix = |hash, byte| (noise(hash, u32::from(byte)) * f64::from(u32::MAX)) as i64;
     let rooms = shipped("rooms");
-    rooms[repo.name.bytes().fold(0, mix) as usize % rooms.len()]
+    rooms[hash(&repo.name) as usize % rooms.len()]
 }
 
 /// The game of a turn, counted from 0: its screens, by the names that ask for them, and what each one
@@ -172,7 +225,7 @@ fn part(slide: &Slide, scene: Scene, turn: u64, library: &Library) -> Vec<Grid> 
         // Nothing happens there: four seconds are enough to look around.
         Slide::Title(_) | Slide::Place { .. } => (0, 40),
         // A story, from its beginning to its end.
-        Slide::Room { .. } | Slide::Fight(_) => (0, all),
+        Slide::Room { .. } | Slide::Dug { .. } | Slide::Fight(_) => (0, all),
         // The last day, the best one and one more.
         Slide::Chart => (0, 3 * chart::STAY),
         // The next page at each game.
@@ -196,6 +249,15 @@ fn part(slide: &Slide, scene: Scene, turn: u64, library: &Library) -> Vec<Grid> 
     moments
 }
 
+/// The room of a screen that shows one, and the position of its project.
+fn room_in<'a>(slide: &'a Slide, library: &'a Library) -> Option<(&'a Room, usize)> {
+    match slide {
+        Slide::Room { project, room } => Some((library.rooms.get(room)?, *project)),
+        Slide::Dug { project, room } => Some((room, *project)),
+        _ => None,
+    }
+}
+
 /// The visit of a project, by its position among those shown, to a room.
 fn visit(room: &Room, project: usize, snapshot: &Snapshot) -> Visit {
     story::room::visit(room, snapshot.repos[project].stars)
@@ -203,12 +265,9 @@ fn visit(room: &Room, project: usize, snapshot: &Snapshot) -> Visit {
 
 /// The whole of a screen that is the only one, as a loop.
 fn alone(slide: &Slide, scene: Scene, library: &Library, snapshot: &Snapshot) -> Vec<Grid> {
-    let scene = match slide {
-        Slide::Room { project, room } => {
-            let room = &library.rooms[room];
-            room::alone(room, &visit(room, *project, snapshot), scene)
-        }
-        _ => scene,
+    let scene = match room_in(slide, library) {
+        Some((room, project)) => room::alone(room, &visit(room, project, snapshot), scene),
+        None => scene,
     };
     scene.frames
 }
@@ -236,11 +295,11 @@ fn draw(slide: &Slide, config: &Config, library: &Library, snapshot: &Snapshot) 
             let place = library.places.get(place)?;
             place::draw(place, &about(*project)?, &pals, hero)
         }
-        Slide::Room { project, room } => {
-            let (room, scope) = (library.rooms.get(room)?, about(*project)?);
-            let visit = visit(room, *project, snapshot);
+        Slide::Room { .. } | Slide::Dug { .. } => {
+            let (room, project) = room_in(slide, library)?;
+            let visit = visit(room, project, snapshot);
             let of = snapshot.repos.len();
-            room::draw(room, &visit, &scope, &pals, hero, *project, of)
+            room::draw(room, &visit, &about(project)?, &pals, hero, project, of)
         }
         Slide::List(name) => {
             let list = library.lists.get(name)?;
@@ -273,8 +332,10 @@ mod tests {
     use crate::kinds::{Hero, check};
     use crate::paint::tests::cell;
     use crate::palette::Ink;
+    use crate::scratch::{scratch, write};
     use crate::screen::{Letter, Map, NOT_LISTS};
     use std::collections::{BTreeMap, BTreeSet};
+    use std::fs;
     use std::time::Instant;
 
     /// A place with its room for each project of the example, and some foes. What comes with the
@@ -322,6 +383,15 @@ mod tests {
         slides.iter().map(Slide::to_string).collect()
     }
 
+    /// The screens of a game, where any room of a project will do.
+    fn any_room(slides: Vec<Slide>) -> Vec<Slide> {
+        let any = |slide| match slide {
+            Slide::Room { project, .. } | Slide::Dug { project, .. } => room(project, "any"),
+            other => other,
+        };
+        slides.into_iter().map(any).collect()
+    }
+
     /// What `show` becomes at a turn, with nothing configured.
     fn played(show: &[&str], turn: u64, snapshot: &Snapshot) -> Option<(Vec<String>, Vec<Grid>)> {
         let show = owned(show);
@@ -341,15 +411,15 @@ mod tests {
         let library = library();
         let snapshot = example(&library);
         let show = &Config::default().pictures[0].show;
-        let game = |turn| names(&slides(show, turn, &library, &snapshot));
+        let game = |turn| names(&any_room(slides(show, turn, &library, &snapshot)));
         let expected = [
             "title",
             "party",
             "places/arena",
-            "rooms/arena",
+            "rooms/any",
             "foes/flaky",
             "places/cells",
-            "rooms/cells",
+            "rooms/any",
             "spells",
             "chart",
         ];
@@ -368,16 +438,16 @@ mod tests {
         let library = library();
         let snapshot = example(&library);
         let show = owned(&["place", "chart", "room", "project"]);
-        let game = |turn| slides(&show, turn, &library, &snapshot);
+        let game = |turn| any_room(slides(&show, turn, &library, &snapshot));
         let expected = [
             place(0, "arena"),
             Slide::Chart,
-            room(1, "cells"),
+            room(1, "any"),
             place(2, "garden"),
-            room(2, "garden"),
+            room(2, "any"),
         ];
         assert_eq!(game(0), expected);
-        assert_eq!(game(1)[4], room(5, "tower"));
+        assert_eq!(game(1)[4], room(5, "any"));
         // One named by hand does not take a turn.
         let show = owned(&["places/tower", "place"]);
         let shown = slides(&show, 1, &library, &snapshot);
@@ -447,8 +517,8 @@ mod tests {
         snapshot.repos.truncate(1);
         let show = owned(&["project", "title", "project", "room"]);
         for turn in 0..3 {
-            let shown = slides(&show, turn, &library, &snapshot);
-            assert_eq!(shown, [place(0, "arena"), room(0, "arena"), title()]);
+            let shown = any_room(slides(&show, turn, &library, &snapshot));
+            assert_eq!(shown, [place(0, "arena"), room(0, "any"), title()]);
         }
         snapshot.repos.clear();
         assert_eq!(slides(&show, 5, &library, &snapshot), [title()]);
@@ -467,7 +537,6 @@ mod tests {
         for (nth, (slide, length)) in slides.iter().zip(lengths).enumerate() {
             let whole = draw(slide, &config, &library, &snapshot).unwrap().frames;
             let (length, now) = (length.min(whole.len()), &screens[nth]);
-            // Only the room of the cells is so short that it goes on.
             assert_eq!(now.len(), length.max(36), "{slide}");
             for (t, (now, whole)) in now.iter().zip(&whole[..length]).enumerate() {
                 let is_dark = (nth > 0 && t < 2) || t + 2 >= length.max(36);
@@ -573,17 +642,16 @@ mod tests {
             assert!(moments == whole(slide, &snapshot), "{name}");
         }
         // A room begins where the chest is open, and hides the jump in the dark.
-        let (names, moments) = played(&["room"], 1, &snapshot).unwrap();
-        assert_eq!(names, ["rooms/cells"]);
-        let cells = &library.rooms["cells"];
-        let expected = room::alone(
-            cells,
-            &visit(cells, 1, &snapshot),
-            Scene {
-                frames: whole(&room(1, "cells"), &snapshot),
-            },
-        );
-        assert!(moments == expected.frames);
+        for (name, told) in [("rooms/cells", "rooms/cells"), ("room", "room")] {
+            let (names, moments) = played(&[name], 1, &snapshot).unwrap();
+            assert_eq!(names, [told]);
+            let slide = &slides(&owned(&[name]), 1, &library, &snapshot)[0];
+            let (shown, project) = room_in(slide, &library).unwrap();
+            let frames = whole(slide, &snapshot);
+            let visit = visit(shown, project, &snapshot);
+            let expected = room::alone(shown, &visit, Scene { frames });
+            assert!(moments == expected.frames, "{name}");
+        }
         // So is the last one left, when the others have no data.
         snapshot.agents.clear();
         let (names, moments) = played(&["party", "chart"], 0, &snapshot).unwrap();
@@ -608,10 +676,10 @@ mod tests {
         let shown = |show: &[&str], snapshot: &Snapshot| Some(played(show, 0, snapshot)?.0);
         snapshot.agents.clear();
         let show = ["party", "spells", "project", "chart"];
-        let left = ["spells", "places/arena", "rooms/arena", "chart"];
+        let left = ["spells", "places/arena", "room", "chart"];
         assert_eq!(shown(&show, &snapshot).unwrap(), left);
         // Nobody walks beside the hero, who is there all the same.
-        for name in ["places/tower", "rooms/tower"] {
+        for name in ["places/tower", "rooms/tower", "room"] {
             let (_, frames) = played(&[name], 0, &snapshot).unwrap();
             check(&Scene { frames }, &[]);
         }
@@ -644,13 +712,14 @@ mod tests {
     fn two_pictures_count_their_projects_on_their_own() {
         let library = library();
         let snapshot = example(&library);
-        let shown = |show: &[&str], turn| names(&slides(&owned(show), turn, &library, &snapshot));
+        let shown = |show: &[&str], turn| any_room(slides(&owned(show), turn, &library, &snapshot));
         let one = [0, 1, 6].map(|turn| shown(&["place"], turn));
-        assert_eq!(one, [["places/arena"], ["places/cells"], ["places/arena"]]);
+        let [arena, cells] = [(0, "arena"), (1, "cells")].map(|(at, name)| [place(at, name)]);
+        assert_eq!(one, [arena.clone(), cells, arena]);
         let two = [0, 1].map(|turn| shown(&["room", "room"], turn));
         let expected = [
-            ["rooms/arena", "rooms/cells"],
-            ["rooms/garden", "rooms/hold"],
+            [room(0, "any"), room(1, "any")],
+            [room(2, "any"), room(3, "any")],
         ];
         assert_eq!(two, expected);
     }
@@ -720,14 +789,12 @@ mod tests {
         library.places.insert("harbour".to_owned(), harbour);
         let mut snapshot = example(&library);
         snapshot.repos = (0..60).map(|n| repo(&format!("p{n}"), 1, 0)).collect();
-        let at_sea = |repo: &Repo| (repo.name.clone(), "harbour".to_owned());
-        snapshot.places = snapshot.repos.iter().map(at_sea).collect();
         let borrowed = |library: &Library, snapshot: &Snapshot| {
-            let shown = slides(&owned(&["room"; 60]), 0, library, snapshot);
-            let rooms = shown.into_iter().map(|slide| match slide {
-                Slide::Room { project, room } => (snapshot.repos[project].name.clone(), room),
-                other => panic!("{other:?} is no room"),
-            });
+            let room = |repo: &Repo| room_of("harbour", repo, library).to_owned();
+            let rooms = snapshot
+                .repos
+                .iter()
+                .map(|repo| (repo.name.clone(), room(repo)));
             rooms.collect::<BTreeMap<_, _>>()
         };
         let rooms = borrowed(&library, &snapshot);
@@ -743,11 +810,77 @@ mod tests {
         assert_eq!(named, [room(0, &rooms[&snapshot.repos[0].name])]);
         // Until the place has a room of its own.
         library.rooms.insert("harbour".to_owned(), another);
-        assert!(
-            borrowed(&library, &snapshot)
-                .values()
-                .all(|room| room == "harbour")
-        );
+        let mut all = borrowed(&library, &snapshot).into_values();
+        assert!(all.all(|room| room == "harbour"));
+    }
+
+    /// The room of the first project at a turn.
+    fn first_room(turn: u64, library: &Library, snapshot: &Snapshot) -> Slide {
+        next_room(0, "arena", turn, library, snapshot)
+    }
+
+    #[test]
+    fn a_project_has_a_new_room_in_each_game() {
+        let library = library();
+        let snapshot = example(&library);
+        let first = first_room(1, &library, &snapshot);
+        assert!(matches!(first, Slide::Dug { .. }), "{first}");
+        assert_eq!(first, first_room(1, &library, &snapshot));
+        // Another turn, another day, another project and another person.
+        let mut others = [(); 4].map(|()| snapshot.clone());
+        others[1].collected = "2027-01-01".to_owned();
+        others[2].repos.remove(0);
+        others[3].login = "octo-friend".to_owned();
+        for (turn, other) in [2, 1, 1, 1].into_iter().zip(&others) {
+            assert_ne!(first_room(turn, &library, other), first, "{turn}");
+        }
+        // What the project has or did changes nothing.
+        let mut busy = snapshot.clone();
+        (busy.repos[0].stars, busy.repos[0].issues) = (7, 0);
+        busy.days.clear();
+        assert_eq!(first_room(1, &library, &busy), first);
+    }
+
+    #[test]
+    fn no_project_has_a_room_twice_in_a_month() {
+        let library = library();
+        let mut snapshot = example(&library);
+        let (mut shipped, mut all) = (0, 0);
+        for project in 0..12 {
+            snapshot.repos[0].name = format!("octo-hero/p{project}");
+            let mut rooms: Vec<Slide> = Vec::new();
+            for day in 0..30 {
+                snapshot.collected = civil_date(20_817 + day);
+                let slide = first_room(100 + day as u64, &library, &snapshot);
+                shipped += usize::from(matches!(slide, Slide::Room { .. }));
+                // By what one sees of it: the seed alone would make two rooms different.
+                let mut slide = slide;
+                if let Slide::Dug { room, .. } = &mut slide {
+                    room.place.seed = 0;
+                }
+                assert!(!rooms.contains(&slide), "{project}, day {day}: {slide}");
+                rooms.push(slide);
+            }
+            all += rooms.len();
+        }
+        // About one in seven.
+        assert!((all / 9..all / 5).contains(&shipped), "{shipped} of {all}");
+    }
+
+    #[test]
+    fn a_room_of_ones_own_is_always_the_one_of_its_place() {
+        let dir = scratch("own-rooms");
+        let hold = include_str!("../assets/rooms/hold.toml");
+        write(&dir, "rooms/arena.toml", hold);
+        let library = Library::load(Some(&dir)).unwrap();
+        fs::remove_dir_all(dir).unwrap();
+        let snapshot = example(&library);
+        for turn in 0..100 {
+            assert_eq!(first_room(turn, &library, &snapshot), room(0, "arena"));
+            // It is nobody else's.
+            let other = next_room(1, "cells", turn, &library, &snapshot);
+            assert_ne!(other, room(1, "arena"), "{turn}");
+        }
     }
 
     #[test]
@@ -865,6 +998,8 @@ mod tests {
             let kilobytes = size.div_ceil(1000);
             println!("| {what}, turn {turn}, {issues} issues | {kilobytes} KB | {time:.1} s |");
             assert!(size < most, "{what}, turn {turn}, {issues} issues: {size}");
+            let moments: usize = game.1.iter().map(Vec::len).sum();
+            assert!(moments < 600, "{what}, turn {turn}: more than a minute");
             gif
         }
 
@@ -901,6 +1036,16 @@ mod tests {
         fn every_room_is_light() {
             let rooms = Library::load(None).unwrap().rooms;
             weigh_maps(rooms.keys().map(|name| format!("rooms/{name}")));
+            // Some of those that no file has.
+            for turn in 1..=12 {
+                weigh(
+                    &owned(&["room"]),
+                    turn,
+                    &Config::default(),
+                    &filled(99),
+                    SCREEN,
+                );
+            }
         }
 
         #[test]
