@@ -62,13 +62,13 @@ say = " {login}"
 
 # The torch of the streak, out at zero. Its number is written again too.
 [[text]]
-at = [7, 0]
+at = [6, 0]
 ink = "pink"
 say = "⟁{streak}"
 zero = "ash"
 
 [[text]]
-at = [8, 0]
+at = [7, 0]
 ink = "cream"
 say = "{streak}"
 zero = "ash"

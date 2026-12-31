@@ -218,16 +218,22 @@ mod tests {
                 assert!(says(grid, 5, y + 1, level, Ink::CREAM), "{t}, {y}");
                 assert_eq!(star.contains(&grid.get(4, y)), y == 3, "{t}, {y}");
             }
-            assert!(says(grid, 8, 0, "276", Ink::CREAM), "{t}");
-            lit.push(grid.get(7, 0));
+            assert!(says(grid, 7, 0, "276", Ink::CREAM), "{t}");
+            lit.push(grid.get(6, 0));
         }
         assert!(lit.contains(&torch(Ink::GOLD)) && lit.contains(&torch(Ink::PINK)));
 
         let mut come = snapshot.come();
+        // Four digits still leave a cell to the frame before the page.
+        come.streak = 1_276;
+        snapshot.progress = Some(come.clone());
+        let grid = &party(&snapshot).frames[0];
+        assert!(says(grid, 7, 0, "1276", Ink::CREAM));
+        assert_eq!(grid.get(11, 0), cell('─', Ink::KHAKI, Ink::BLACK));
         come.streak = 0;
         snapshot.progress = Some(come);
         let Scene { frames } = party(&snapshot);
-        assert!(frames.iter().all(|grid| says(grid, 7, 0, "⟁0", Ink::ASH)));
+        assert!(frames.iter().all(|grid| says(grid, 6, 0, "⟁0", Ink::ASH)));
     }
 
     #[test]
@@ -254,7 +260,7 @@ mod tests {
         looks(
             &frames[4],
             [
-                "┌Ŀ79───⟁276─1/3┐",
+                "┌Ŀ79──⟁276──1/3┐",
                 "│♦ octo-hero ♦♦│",
                 "│──────────────│",
                 "│┌─┐ Claude ▟🮏▙│",
@@ -276,7 +282,7 @@ mod tests {
         looks(
             &frames[78],
             [
-                "┌Ŀ79───⟁276─3/3┐",
+                "┌Ŀ79──⟁276──3/3┐",
                 "│♦ octo-hero ♦♦│",
                 "│──────────────│",
                 "│┌─┐ OpenCode🮏▙│",

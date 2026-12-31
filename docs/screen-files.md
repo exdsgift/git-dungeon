@@ -162,8 +162,9 @@ of the same name always have your room. It is written as a place, with these dif
 - The [floor](configuration.md#how-far-you-have-come) is written below it, on row 4 from column 1: `↓7`, `↓46`,
   and from 100 on the number alone. Leave rock in three cells there to see it; with anything else in the
   cells it needs, also a picture or a text, it is left out.
-- `floor` is the colour of the first ten floors. Deeper down the rock, the walls, the ground and the floor have the
-  colours of their [zone](configuration.md#how-far-you-have-come). Your things keep theirs, but for one
+- `floor` is the colour of the floor in the caves, that is on floors 1 to 10, 41 to 50 and so on. In the other
+  [zones](configuration.md#how-far-you-have-come) the rock, the walls, the ground and the floor have the
+  colours of the zone. Your things keep theirs, but for one
   with the colour of the ground there, teal, indigo or clay, which turns khaki.
 - Leave out `&` and `@`, which are refused: you and the first two agents walk the path.
 - Water is indigo in its first row and blue below it.

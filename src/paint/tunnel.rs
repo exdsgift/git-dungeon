@@ -1,5 +1,4 @@
 use super::{chance, pick};
-use crate::font;
 use crate::grid::Grid;
 use crate::palette::Ink;
 use crate::screen::{Letter, Map};
@@ -76,10 +75,12 @@ pub fn tunnel(grid: &mut Grid, map: &Map, zone: &Zone, seed: i64) {
     }
 }
 
-/// Whether a cell shows rock, and nothing that a file puts over it. A floor has the same hatch: whoever
-/// asks looks at the map too.
-pub fn is_rock(grid: &Grid, x: i32, y: i32) -> bool {
-    font::shape(ROCK).map(|shape| shape.index) == grid.get(x, y).map(|cell| cell.glyph)
+/// Whether a cell shows the rock of the zone, and nothing over it. A floor may look the same: whoever asks
+/// looks at the map too.
+pub fn is_rock(grid: &Grid, x: i32, y: i32, zone: &Zone) -> bool {
+    let mut rock = Grid::new();
+    rock.put(x, y, ROCK, zone.rock, Ink::BLACK);
+    grid.get(x, y) == rock.get(x, y)
 }
 
 #[cfg(test)]

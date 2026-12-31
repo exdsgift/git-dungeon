@@ -26,8 +26,9 @@ All notable changes to git-dungeon are recorded here, following
   levels never go down.
 - Zones: every ten floors the rooms change their colours, from caves to roots, ice and
   embers, and then from the caves again. It holds for every room, yours too: rock, walls,
-  ground and floor take the colours of the zone, and a thing that would look like the
-  ground turns khaki. In the caves, the first ten floors, a room is as its file says.
+  ground and floor take the colours of the zone. In the caves, on floors 1 to 10, 41 to 50
+  and so on, the floor has the colour its file says. A thing that would look like the
+  ground of a zone turns khaki, and so does a `hero`, in the caves too.
 - The floor you are on is written in the rooms, below the minimap: `↓46`, and from floor 100
   on the number alone. A room of yours that has something there does not show it.
 - The party shows the level of each agent beside its hearts, and its rank as the colour of

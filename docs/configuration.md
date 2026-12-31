@@ -142,7 +142,8 @@ So 7900 contributions are level 45. The party shows the levels and the streak, w
 rooms show the floor. A [screen of yours](screen-files.md#slots) can show them all.
 
 **Zones.** The colours of the rooms tell how deep you are, and change every ten floors: caves from floor 1, roots
-from 11, ice from 21, embers from 31, and from 41 the caves again.
+from 11, ice from 21, embers from 31, and from 41 the caves again. A `hero` with the colour of the ground, which
+is navy, teal, indigo or clay in this order, is khaki in those rooms, to be seen.
 
 **Ranks.** The box of an agent in the party is bronze from level 5, silver from 10, and gold from 15, with a star
 beside it.

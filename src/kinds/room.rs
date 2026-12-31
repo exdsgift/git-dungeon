@@ -34,12 +34,11 @@ pub fn draw(
     let frames = (0..visit.way.len() * 2 + REST).map(|t| {
         let mut grid = moment(room, visit, scope, pals, hero, t);
         minimap(&mut grid, place, of);
-        depth(&mut grid, &room.place.map, scope.snapshot.come().floor);
         grid
     });
-    Scene {
-        frames: frames.collect(),
-    }
+    let mut frames: Vec<Grid> = frames.collect();
+    depth(&mut frames, &room.place.map, scope.snapshot.come().floor);
+    Scene { frames }
 }
 
 /// The same scene as a loop of its own. The room comes out of the dark and goes back into it, which
@@ -88,7 +87,10 @@ fn moment(room: &Room, visit: &Visit, scope: &Scope, pals: &[Pal], hero: &Hero, 
         let step = t / 12 % 2 == i % 2 && (t + i * 4) / 5 % 2 == 0;
         paint::creature(&mut grid, x, y, skull, Ink::PINK, step);
     }
-    let mut party = vec![(hero.glyph, hero.ink)];
+    // Agents never have the colour of the ground, but one may choose it for the hero.
+    let is_hidden = hero.ink == zone.soil.unwrap_or(Ink::NAVY);
+    let ink = if is_hidden { Ink::KHAKI } else { hero.ink };
+    let mut party = vec![(hero.glyph, ink)];
     party.extend(pals.iter().take(2).map(|pal| (pal.glyph, pal.ink)));
     // Whoever is ahead is drawn later, over the others.
     for (i, (glyph, ink)) in party.into_iter().enumerate().rev() {
@@ -121,18 +123,24 @@ fn minimap(grid: &mut Grid, place: usize, of: usize) {
     }
 }
 
-/// Writes below the minimap which floor this is, whole or not at all: only where there is rock, and
-/// nothing that the file of the room puts over it.
-fn depth(grid: &mut Grid, map: &Map, floor: u32) {
+/// Writes below the minimap which floor this is, whole and always there or not at all: only where there is
+/// rock, and nothing that the file of the room ever puts over it.
+fn depth(frames: &mut [Grid], map: &Map, floor: u32) {
     // Every room has rock in three cells there: the arrow leaves its own to a third digit.
     let label = match floor {
         ..100 => format!("↓{floor}"),
         _ => floor.to_string(),
     };
     let (left, row) = DEPTH;
-    let mut cells = (left..).zip(label.chars());
-    if cells.all(|(x, _)| map.at(x, row) == Letter::Rock && paint::is_rock(grid, x, row)) {
-        grid.say(left, row, &label, Ink::CREAM, Ink::BLACK);
+    let zone = paint::zone(floor);
+    let is_bare = |(x, _)| {
+        let is_rock = |grid: &Grid| paint::is_rock(grid, x, row, zone);
+        map.at(x, row) == Letter::Rock && frames.iter().all(is_rock)
+    };
+    if (left..).zip(label.chars()).all(is_bare) {
+        for grid in frames {
+            grid.say(left, row, &label, Ink::CREAM, Ink::BLACK);
+        }
     }
 }
 
@@ -147,9 +155,9 @@ mod tests {
     use crate::kinds::tests::{HERO, on_floor, pals, repo, save, says, scope};
     use crate::paint::tests::cell;
     use crate::paint::{Cells, shadow};
-    use crate::screen::{Library, Text, Thing, Tint};
+    use crate::screen::{Art, Library, Mark, Text, Thing, Tint};
     use crate::story::room::visit;
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::fs;
 
     fn rooms() -> BTreeMap<String, Room> {
@@ -350,6 +358,49 @@ mod tests {
     }
 
     #[test]
+    fn a_hero_with_the_colour_of_the_ground_is_khaki_in_every_zone() {
+        let (hold, repo) = (&rooms()["hold"], repo("atlas", 3, 0));
+        let visit = visit(hold, 3);
+        let (x, y) = visit.way[0];
+        for (floor, ground) in [
+            (1, Ink::NAVY),
+            (11, Ink::TEAL),
+            (21, Ink::INDIGO),
+            (31, Ink::CLAY),
+        ] {
+            let snapshot = on_floor(floor);
+            for (ink, shown) in [(ground, Ink::KHAKI), (Ink::GREEN, Ink::GREEN)] {
+                let hero = Hero { ink, ..HERO };
+                let grid = moment(hold, &visit, &scope(&snapshot, &repo), &[], &hero, 0);
+                assert_eq!(grid.get(x, y), cell('⚇', shown, Ink::BLACK), "{floor}");
+                assert_eq!(grid.get(x, y + 1).unwrap().ink, shown, "{floor}");
+            }
+        }
+    }
+
+    #[test]
+    fn rock_walls_ground_and_floor_take_each_the_colours_of_the_zone() {
+        let (hold, repo) = (&rooms()["hold"], repo("atlas", 0, 0));
+        let (visit, snapshot) = (visit(hold, 0), on_floor(11));
+        let grid = moment(hold, &visit, &scope(&snapshot, &repo), &[], &HERO, 0);
+        let inks = |letter| -> BTreeSet<Ink> {
+            let cells = hold.place.map.cells(letter).into_iter();
+            cells.map(|(x, y)| grid.get(x, y).unwrap().ink).collect()
+        };
+        // The feet of the hero are on one of the walls.
+        let walls = &inks(Letter::Wall) - &[Ink::MOSS, Ink::OLIVE, Ink::TEAL, HERO.ink].into();
+        // Things, the chest and the hero stand on the ground too.
+        let walked = [Letter::Ground, Letter::Floor].map(|letter| {
+            let inks = inks(letter);
+            (inks.contains(&Ink::TEAL), inks.contains(&Ink::NAVY))
+        });
+        assert_eq!(
+            (inks(Letter::Rock), walls, walked),
+            ([Ink::PINE].into(), [].into(), [(true, false); 2])
+        );
+    }
+
+    #[test]
     fn the_floor_is_written_below_the_minimap_where_there_is_rock() {
         let repo = repo("atlas", 3, 0);
         let written = |room: &Room, floor: u32, label: &str| {
@@ -401,7 +452,20 @@ mod tests {
             shine: false,
             zero: None,
         });
-        for room in [walled, signed] {
+        // Also what comes and goes, and looks like rock but for its ink.
+        let mut hatched = hold.clone();
+        hatched.place.common.art.push(Art {
+            at: (3, 4),
+            rows: vec![vec![Mark {
+                glyph: '▒',
+                ink: Tint::Ink(Ink::GOLD),
+                ground: Ink::BLACK,
+            }]],
+            flicker: vec![],
+            every: 12,
+            beat: (2, 2),
+        });
+        for room in [walled, signed, hatched] {
             assert!(written(&room, 7, "↓7"));
             assert!(!written(&room, 46, "↓46") && !written(&room, 100, "100"));
         }
