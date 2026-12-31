@@ -138,8 +138,10 @@ runs:
           echo "::warning title=git-dungeon drew no picture::The public profile of $DUNGEON_LOGIN has no data for the screens asked for. Add title to show in dungeon.toml; that one can always be drawn"
         fi
     # GitHub turns off the scheduled workflows of a public repository after 60 days
-    # without activity. Nothing here may fail the job, which has its picture by now.
+    # without activity. This runs after a failure too, which may last for weeks, and
+    # never fails the job itself.
     - name: Keep the daily runs of this workflow on
+      if: ${{ !cancelled() }}
       shell: bash
       env:
         # The permission is one of the workflow's own token, whatever token reads the profile.
@@ -148,12 +150,20 @@ runs:
         # OWNER/REPOSITORY/.github/workflows/FILE@refs/heads/BRANCH
         file=${GITHUB_WORKFLOW_REF%@refs/*}
         file=${file##*/}
-        if ! said=$(gh api --method PUT \
-            "repos/$GITHUB_REPOSITORY/actions/workflows/$file/enable" 2>&1); then
+        workflow="repos/$GITHUB_REPOSITORY/actions/workflows/$file"
+        # Whoever turned it off during this run wants it off. An unknown state is no reason to stop.
+        state=$(gh api "$workflow" --jq .state 2> /dev/null) || state=unknown
+        if [ "$state" = disabled_manually ]; then
+          echo "$file was turned off by hand; it stays off"
+          exit 0
+        fi
+        if ! said=$(gh api --method PUT "$workflow/enable" 2>&1); then
           echo "$said"
+          why="GitHub did not take the request; the next run tries again"
           case "$said" in
+            # Also a 403, but not for want of a permission.
+            *"rate limit"*) ;;
             *"HTTP 403"*) why="Add actions: write under permissions in $file, as the example workflow of git-dungeon has it" ;;
-            *) why="GitHub did not take the request; the next run tries again" ;;
           esac
           echo "::notice title=git-dungeon could not keep its daily runs on::$why. GitHub turns off scheduled workflows after 60 days without activity in a repository"
         fi
