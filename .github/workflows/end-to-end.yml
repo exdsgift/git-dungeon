@@ -44,10 +44,10 @@ jobs:
       - name: Weigh every shipped screen
         shell: bash
         run: |
-          cargo +stable test --locked --release -- --ignored --nocapture \
-            every_shipped_screen_is_light | tee weights.txt
-          # Cargo is content with a name that finds no test.
-          if ! grep -q '^test result: ok. 1 passed' weights.txt; then
-            echo "no test is called every_shipped_screen_is_light any more" >&2
+          cargo +stable test --locked --release --lib -- --ignored --nocapture \
+            show::tests::weight | tee weights.txt
+          # Cargo is content with a name that finds no test, or fewer than there were.
+          if ! grep -q '^test result: ok. 8 passed' weights.txt; then
+            echo "show::tests::weight has not the 8 tests it had" >&2
             exit 1
           fi

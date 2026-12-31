@@ -8,6 +8,12 @@ All notable changes to git-dungeon are recorded here, following
 
 ### Added
 
+- `show` takes every name that `--screen` does: `foes/bug` for the fight with one foe,
+  and the name of a file alone, as `tower` or `bug`. The names it took before mean what
+  they did.
+- More rooms for the fight: a file in `fights/` with a name of its own is where the foes
+  that say `arena = "its-name"` are fought. The others stay at the altar.
+- More titles: each file in `titles/` has its game, in the order of their names.
 - At each run the Action asks GitHub to keep the workflow on, as GitHub turns off
   scheduled workflows after 60 days without activity in a repository. This takes a
   permission: if you copied the example workflow before, add the line `actions: write`

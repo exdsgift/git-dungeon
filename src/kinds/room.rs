@@ -6,6 +6,7 @@ use crate::paint;
 use crate::palette::Ink;
 use crate::screen::{Letter, Room};
 use crate::slots::{Pal, Scope};
+use crate::story::room::Visit;
 
 /// How many moments the party stands by the chest.
 const REST: usize = 20;
@@ -16,19 +17,19 @@ const OPENS: usize = 3;
 /// Where the minimap has its projects, in their order: the second row goes back.
 const MINIMAP: [(i32, i32); 6] = [(1, 1), (2, 1), (3, 1), (3, 2), (2, 2), (1, 2)];
 
-/// Draws the project of `scope` as `room`, with the hero and the first two of `pals` on their way
-/// through it, from the moment they come in. It is the one at `place`, counted from 0, of the `of`
-/// projects shown.
+/// Draws the `visit` of the project of `scope` as `room`, made by the hero and the first two of `pals`,
+/// from the moment they come in. The project is the one at `place`, counted from 0, of the `of` shown.
 pub fn draw(
     room: &Room,
+    visit: &Visit,
     scope: &Scope,
     pals: &[Pal],
     hero: &Hero,
     place: usize,
     of: usize,
 ) -> Scene {
-    let frames = (0..way(&room.path).len() * 2 + REST).map(|t| {
-        let mut grid = moment(room, scope, pals, hero, t);
+    let frames = (0..visit.way.len() * 2 + REST).map(|t| {
+        let mut grid = moment(room, visit, scope, pals, hero, t);
         minimap(&mut grid, place, of);
         grid
     });
@@ -39,18 +40,17 @@ pub fn draw(
 
 /// The same scene as a loop of its own. The room comes out of the dark and goes back into it, which
 /// hides the jump from the way out to the way in.
-pub fn alone(room: &Room, mut scene: Scene) -> Scene {
+pub fn alone(room: &Room, visit: &Visit, mut scene: Scene) -> Scene {
     let last = scene.frames.len() - 1;
     for (t, share) in [(0, 0.65), (1, 0.3), (last, 0.5)] {
         paint::dark(&mut scene.frames[t], room.place.seed, share);
     }
     // Whoever turns animations off sees the first picture only: not the dark, but the open chest.
-    let opens = stop(&way(&room.path), room.chest) * 2 + OPENS;
-    scene.frames.rotate_left(opens);
+    scene.frames.rotate_left(visit.stop * 2 + OPENS);
     scene
 }
 
-fn moment(room: &Room, scope: &Scope, pals: &[Pal], hero: &Hero, t: usize) -> Grid {
+fn moment(room: &Room, visit: &Visit, scope: &Scope, pals: &[Pal], hero: &Hero, t: usize) -> Grid {
     let place = &room.place;
     let (map, seed) = (&place.map, place.seed);
     let skulls = super::skulls(map, scope);
@@ -64,20 +64,17 @@ fn moment(room: &Room, scope: &Scope, pals: &[Pal], hero: &Hero, t: usize) -> Gr
     paint::tunnel(&mut grid, map, seed);
     super::land(&mut grid, place, &shaded, t);
 
-    let way = way(&room.path);
-    let stop = stop(&way, room.chest);
-    let stops = stop * 2;
-    // Where the way ends by the chest nobody leaves.
-    let is_here = t >= stops && (t < stops + REST || stop + 1 == way.len());
+    let stops = visit.stop * 2;
+    let is_here = t >= stops && (t < stops + REST || !visit.leaves);
     let reached = match t {
-        _ if is_here => stop,
+        _ if is_here => visit.stop,
         _ if t < stops => t / 2,
         _ => (t - REST) / 2,
     };
     let is_open = t >= stops + OPENS;
     let chest = if is_open { '⊔' } else { '⧇' };
     grid.put(left, top, chest, Ink::GOLD, Ink::BLACK);
-    if is_open && is_here && scope.repo.is_some_and(|repo| repo.stars > 0) {
+    if is_open && is_here && visit.star {
         let ink = if t % 2 == 0 { Ink::GOLD } else { Ink::CREAM };
         grid.put(left, top - 1, '★', ink, Ink::BLACK);
     }
@@ -91,40 +88,13 @@ fn moment(room: &Room, scope: &Scope, pals: &[Pal], hero: &Hero, t: usize) -> Gr
     // Whoever is ahead is drawn later, over the others.
     for (i, (glyph, ink)) in party.into_iter().enumerate().rev() {
         if let Some(behind) = reached.checked_sub(i * 2) {
-            let (x, y) = way[behind];
+            let (x, y) = visit.way[behind];
             let step = !is_here && (t + i * 3) / 5 % 2 == 0;
             paint::creature(&mut grid, x, y, glyph, ink, step);
         }
     }
     super::common(&mut grid, &place.common, scope, t);
     grid
-}
-
-/// The cells from the first point to the last, one step at a time. Between two points that are not
-/// in line the way goes along the row first.
-fn way(points: &[(i32, i32)]) -> Vec<(i32, i32)> {
-    let mut way = Vec::from_iter(points.first().copied());
-    for &(to_x, to_y) in points {
-        while let Some(&(x, y)) = way.last()
-            && (x, y) != (to_x, to_y)
-        {
-            way.push(if x != to_x {
-                (x + (to_x - x).signum(), y)
-            } else {
-                (x, y + (to_y - y).signum())
-            });
-        }
-    }
-    way
-}
-
-/// The step nearest to the chest, the first one among equals.
-fn stop(way: &[(i32, i32)], (left, top): (i32, i32)) -> usize {
-    let far = |&(_, &(x, y)): &(usize, &(i32, i32))| (x - left).abs() + (y - top).abs();
-    way.iter()
-        .enumerate()
-        .min_by_key(far)
-        .map_or(0, |(step, _)| step)
 }
 
 /// Draws the six projects around this one: behind the party, here, and still dark.
@@ -156,6 +126,7 @@ mod tests {
     use crate::paint::tests::cell;
     use crate::paint::{Cells, shadow};
     use crate::screen::Library;
+    use crate::story::room::visit;
     use std::collections::BTreeMap;
     use std::fs;
 
@@ -165,18 +136,8 @@ mod tests {
 
     fn at(room: &Room, repo: &Repo, pals: &[Pal], t: usize) -> Grid {
         let snapshot = Snapshot::example();
-        moment(room, &scope(&snapshot, repo), pals, &HERO, t)
-    }
-
-    #[test]
-    fn the_path_goes_straight_between_its_points() {
-        let cells = way(&[(1, 7), (10, 7), (10, 14)]);
-        let across = (1..=10).map(|x| (x, 7));
-        let down = (8..=14).map(|y| (10, y));
-        assert_eq!(cells, across.chain(down).collect::<Vec<_>>());
-        // Out of line it goes along the row first, also backwards.
-        let cells = way(&[(3, 9), (1, 7), (1, 7)]);
-        assert_eq!(cells, [(3, 9), (2, 9), (1, 9), (1, 8), (1, 7)]);
+        let visit = visit(room, repo.stars);
+        moment(room, &visit, &scope(&snapshot, repo), pals, &HERO, t)
     }
 
     #[test]
@@ -210,7 +171,7 @@ mod tests {
     #[test]
     fn nobody_leaves_where_the_way_ends_by_the_chest() {
         let cells = &rooms()["cells"];
-        let last = way(&cells.path).len() * 2 + REST - 1;
+        let last = visit(cells, 3).way.len() * 2 + REST - 1;
         let stars = [Ink::GOLD, Ink::CREAM].map(|ink| cell('★', ink, Ink::BLACK));
         for t in 8..=last {
             let grid = at(cells, &repo("atlas", 3, 0), &pals(2), t);
@@ -228,13 +189,14 @@ mod tests {
         for (name, room) in rooms() {
             for count in [0, 3] {
                 let repo = repo("atlas", count, 0);
-                let scene = draw(&room, &scope(&snapshot, &repo), &pals(2), &HERO, 2, 6);
-                let first = &alone(&room, scene).frames[0];
+                let visit = visit(&room, count);
+                let scope = scope(&snapshot, &repo);
+                let scene = draw(&room, &visit, &scope, &pals(2), &HERO, 2, 6);
+                let first = &alone(&room, &visit, scene).frames[0];
                 let (x, y) = room.chest;
                 assert_eq!(first.get(x, y), cell('⊔', Ink::GOLD, Ink::BLACK), "{name}");
                 assert_eq!(stars.contains(&first.get(x, y - 1)), count > 0, "{name}");
-                let way = way(&room.path);
-                let (x, y) = way[stop(&way, room.chest)];
+                let (x, y) = visit.way[visit.stop];
                 assert_eq!(first.get(x, y), cell('⚇', Ink::GREEN, Ink::BLACK), "{name}");
             }
         }
@@ -246,7 +208,9 @@ mod tests {
         let garden = &rooms()["garden"];
         let map = &garden.place.map;
         let repo = repo("atlas", 3, 9);
-        let scene = draw(garden, &scope(&snapshot, &repo), &pals(2), &HERO, 1, 6);
+        let visit = visit(garden, 3);
+        let scope = scope(&snapshot, &repo);
+        let scene = draw(garden, &visit, &scope, &pals(2), &HERO, 1, 6);
         let grid = &scene.frames[6];
         assert_eq!(grid.get(2, 1), cell('🭽', Ink::KHAKI, Ink::MOSS));
         let (x, y) = map.spots(Letter::Foe)[0];
@@ -313,16 +277,18 @@ mod tests {
         let snapshot = Snapshot::example();
         for (name, room) in rooms() {
             let repo = repo("atlas", 3, 9);
-            let scene = draw(&room, &scope(&snapshot, &repo), &pals(2), &HERO, 2, 6);
+            let visit = visit(&room, 3);
+            let scope = scope(&snapshot, &repo);
+            let scene = draw(&room, &visit, &scope, &pals(2), &HERO, 2, 6);
             let black = |grid: &Grid| {
                 let cells = (1..=14).flat_map(|x| (1..=14).map(move |y| (x, y)));
                 cells
                     .filter(|&(x, y)| grid.get(x, y) == Grid::new().get(x, y))
                     .count()
             };
-            let mut frames = alone(&room, scene).frames;
+            let mut frames = alone(&room, &visit, scene).frames;
             // Back to the moment the party comes in.
-            frames.rotate_right(stop(&way(&room.path), room.chest) * 2 + 3);
+            frames.rotate_right(visit.stop * 2 + 3);
             let black: Vec<_> = frames.iter().map(black).collect();
             let last = black.len() - 1;
             assert!(
@@ -347,13 +313,10 @@ mod tests {
         for (name, room) in rooms() {
             for (repo, agents, place, of) in &cases {
                 let scope = scope(&snapshot, repo);
-                let scene = draw(&room, &scope, &pals(*agents), &HERO, *place, *of);
-                assert_eq!(
-                    scene.frames.len(),
-                    way(&room.path).len() * 2 + REST,
-                    "{name}"
-                );
-                check(&alone(&room, scene), &[]);
+                let visit = visit(&room, repo.stars);
+                let scene = draw(&room, &visit, &scope, &pals(*agents), &HERO, *place, *of);
+                assert_eq!(scene.frames.len(), visit.way.len() * 2 + REST, "{name}");
+                check(&alone(&room, &visit, scene), &[]);
             }
         }
     }
@@ -369,7 +332,7 @@ mod tests {
             let open = [Letter::Ground, Letter::Floor, Letter::Path];
             // The cells the party takes on its way, feet included.
             let mut taken = Cells::new();
-            for (x, y) in way(&room.path) {
+            for (x, y) in visit(&room, 0).way {
                 assert!(open.contains(&map.at(x, y)), "{name}: a wall at {x}, {y}");
                 taken.extend([(x, y), (x, y + 1)]);
             }
@@ -406,12 +369,13 @@ mod tests {
             let room = &rooms()[name];
             for (kind, issues, place, of) in [("", issues, place, 6), ("-full", 9, 0, 4)] {
                 let repo = repo(name, stars, issues);
-                let scene = draw(room, &scope(&snapshot, &repo), &pals(2), &HERO, place, of);
-                let stop = stop(&way(&room.path), room.chest);
-                for t in [6, stop * 2 + 5, scene.frames.len() - 4] {
+                let visit = visit(room, stars);
+                let scope = scope(&snapshot, &repo);
+                let scene = draw(room, &visit, &scope, &pals(2), &HERO, place, of);
+                for t in [6, visit.stop * 2 + 5, scene.frames.len() - 4] {
                     save(&format!("out/rooms/{name}{kind}-{t}"), &scene.frames[t]);
                 }
-                let gif = encode(&[alone(room, scene).frames]).unwrap();
+                let gif = encode(&[alone(room, &visit, scene).frames]).unwrap();
                 println!("{name}{kind}: {} KB", gif.len() / 1024);
                 fs::write(format!("out/rooms/{name}{kind}.gif"), gif).unwrap();
             }

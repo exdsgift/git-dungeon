@@ -105,6 +105,7 @@ pub mod tests {
     use crate::phosphor::{PICTURE, Screen};
     use crate::screen::{Library, Of};
     use crate::slots::{Pal, Tongue};
+    use crate::story;
     use std::fs;
 
     pub const HERO: Hero = Hero {
@@ -170,8 +171,9 @@ pub mod tests {
             scenes.push((format!("places/{name}"), scene));
         }
         for (name, room) in &library.rooms {
-            let scene = room::draw(room, &project, &pals(3), &HERO, 2, 6);
-            scenes.push((format!("rooms/{name}"), room::alone(room, scene)));
+            let visit = story::room::visit(room, repo.stars);
+            let scene = room::draw(room, &visit, &project, &pals(3), &HERO, 2, 6);
+            scenes.push((format!("rooms/{name}"), room::alone(room, &visit, scene)));
         }
         for (name, list) in &library.lists {
             let tongue = Tongue {
@@ -188,8 +190,9 @@ pub mod tests {
             scenes.push((format!("lists/{name}"), scene));
         }
         scenes.push(("chart".to_owned(), chart::draw(&person, 9)));
+        let turns = story::fight::turns(snapshot.week());
         for (name, foe) in &library.foes {
-            let scene = fight::draw(&library.fights["altar"], foe, &person);
+            let scene = fight::draw(&library.fights[&foe.arena], foe, &turns, &person);
             scenes.push((format!("foes/{name}"), scene));
         }
 

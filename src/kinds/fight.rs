@@ -1,13 +1,13 @@
-//! The last seven days as a fight with the foe of the week: each day is a blow, or a rest.
+//! A fight with a foe, seen from the front: each day it is struck, or left in peace.
 
 use super::Scene;
 use super::common::art;
-use crate::data::day_number;
 use crate::grid::{Grid, letters};
 use crate::paint;
 use crate::palette::Ink;
 use crate::screen::{Fight, Foe};
 use crate::slots::Scope;
+use crate::story::fight::Turn;
 use std::cmp::Ordering;
 
 /// How many moments a day lasts.
@@ -16,41 +16,24 @@ const DAY: usize = 10;
 /// The largest number there is room for.
 const MOST: u32 = 999;
 
-/// Which of `foes` has the week of a date, given as `YYYY-MM-DD`. A week begins on Monday.
-pub fn foe_of(foes: &[&str], collected: &str) -> usize {
-    // 1970 began on a Thursday.
-    let week = (day_number(collected).unwrap_or_default() + 3).div_euclid(7);
-    week.rem_euclid(foes.len() as i64) as usize
-}
-
 /// Draws the fight, day by day.
-pub fn draw(fight: &Fight, foe: &Foe, scope: &Scope) -> Scene {
-    let frames = (0..7 * DAY).map(|t| moment(fight, foe, scope, t));
+pub fn draw(fight: &Fight, foe: &Foe, turns: &[Turn; 7], scope: &Scope) -> Scene {
+    let frames = (0..turns.len() * DAY).map(|t| moment(fight, foe, turns, scope, t));
     Scene {
         frames: frames.collect(),
     }
 }
 
-fn moment(fight: &Fight, foe: &Foe, scope: &Scope, t: usize) -> Grid {
-    // The last is today; a profile younger than a week rested before.
-    let mut blows = [0; 7];
-    for (blow, day) in blows
-        .iter_mut()
-        .rev()
-        .zip(scope.snapshot.week().iter().rev())
-    {
-        *blow = day.count;
-    }
+fn moment(fight: &Fight, foe: &Foe, turns: &[Turn; 7], scope: &Scope, t: usize) -> Grid {
     let (today, hour) = (t / DAY, t % DAY);
-    let blow = blows[today];
+    let Turn { blow, life } = turns[today];
     // A blow lands in the middle of its day.
-    let dealt: u32 = blows[..today + usize::from(hour >= DAY / 2)].iter().sum();
-    // Even after a week of rest the foe has some life.
-    let life = blows.iter().sum::<u32>().max(1) - dealt;
+    let life = if hour < DAY / 2 { life + blow } else { life };
+    let dealt = turns[0].life + turns[0].blow - life;
 
     let mut grid = Grid::new();
     super::common(&mut grid, &fight.common, scope, t);
-    days(&mut grid, &blows, today);
+    days(&mut grid, turns, today);
     paint::border(&mut grid, (6, 1), (9, 3), Ink::STONE);
     let width = letters(&foe.name).count() as i32;
     grid.say(6 + (9 - width) / 2, 2, &foe.name, foe.ink, Ink::BLACK);
@@ -84,11 +67,11 @@ fn moment(fight: &Fight, foe: &Foe, scope: &Scope, t: usize) -> Grid {
 
 /// Draws the days as the seven rooms of a map, with a light in the one of today and a trace in
 /// those where a blow was struck.
-fn days(grid: &mut Grid, blows: &[u32; 7], today: usize) {
-    for (day, &blow) in blows.iter().enumerate() {
+fn days(grid: &mut Grid, turns: &[Turn; 7], today: usize) {
+    for (day, turn) in turns.iter().enumerate() {
         let ground = match day.cmp(&today) {
             Ordering::Equal => Ink::TEAL,
-            Ordering::Less if blow > 0 => Ink::ASH,
+            Ordering::Less if turn.blow > 0 => Ink::ASH,
             _ => Ink::BLACK,
         };
         let (x, y) = (1 + day as i32 % 4, 1 + day as i32 / 4);
@@ -103,12 +86,13 @@ fn days(grid: &mut Grid, blows: &[u32; 7], today: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::{Day, Snapshot, civil_date};
+    use crate::data::{Day, Snapshot};
     use crate::encode::encode;
     use crate::kinds::check;
     use crate::kinds::tests::{looks, profile, save, says};
     use crate::paint::tests::cell;
     use crate::screen::Library;
+    use crate::story::fight::turns;
     use std::fs;
 
     const WEEK: [u32; 7] = [23, 0, 0, 0, 71, 40, 3];
@@ -121,12 +105,10 @@ mod tests {
             weekday: 0,
             count,
         };
-        let snapshot = Snapshot {
-            days: counts.iter().map(day).collect(),
-            ..Snapshot::example()
-        };
-        let (fight, foe) = (&library.fights["altar"], &library.foes[foe]);
-        draw(fight, foe, &profile(&snapshot))
+        let week: Vec<Day> = counts.iter().map(day).collect();
+        let foe = &library.foes[foe];
+        let fight = &library.fights[&foe.arena];
+        draw(fight, foe, &turns(&week), &profile(&Snapshot::example()))
     }
 
     /// Whether the numbers beside the menu are these.
@@ -145,21 +127,6 @@ mod tests {
         says(grid, 2, 12, "►Merge", Ink::GOLD)
             && says(grid, 2, 13, " ", Ink::BLACK)
             && says(grid, 3, 13, "Rest", Ink::ASH)
-    }
-
-    #[test]
-    fn a_foe_stays_for_a_week_from_monday() {
-        let foes = ["bug", "clash", "leak"];
-        let monday = foe_of(&foes, "2026-12-28");
-        assert_eq!(foe_of(&foes, "2026-12-27"), (monday + 2) % 3);
-        assert_eq!(foe_of(&foes, "2027-01-03"), monday);
-        assert_eq!(foe_of(&foes, "2027-01-04"), (monday + 1) % 3);
-        // The first Monday after 1970 began has the second foe, as the days before it had the first.
-        assert_eq!(foe_of(&foes, "1970-01-01"), 0);
-        assert_eq!(foe_of(&foes, "1970-01-05"), 1);
-        // Everybody has a turn before the first comes back.
-        let weeks = (0..6).map(|week| foe_of(&foes, &civil_date(4 + week * 7)));
-        assert_eq!(weeks.collect::<Vec<_>>(), [1, 2, 0, 1, 2, 0]);
     }
 
     #[test]

@@ -14,6 +14,7 @@ pub struct Cell {
     pub ground: Ink,
 }
 
+/// What the screen shows at one moment. Outside this crate it is only something to encode.
 #[derive(Clone, PartialEq)]
 pub struct Grid {
     cells: Vec<Cell>,
@@ -21,7 +22,7 @@ pub struct Grid {
 
 impl Grid {
     /// A black screen.
-    pub fn new() -> Grid {
+    pub(crate) fn new() -> Grid {
         let blank = Cell {
             glyph: 0,
             ink: Ink::BLACK,
@@ -32,13 +33,13 @@ impl Grid {
         }
     }
 
-    pub fn get(&self, x: i32, y: i32) -> Option<Cell> {
+    pub(crate) fn get(&self, x: i32, y: i32) -> Option<Cell> {
         Self::at(x, y).map(|at| self.cells[at])
     }
 
     /// Draws `c` in one cell. Outside the screen nothing happens; a character the font
     /// lacks becomes a question mark.
-    pub fn put(&mut self, x: i32, y: i32, c: char, ink: Ink, ground: Ink) {
+    pub(crate) fn put(&mut self, x: i32, y: i32, c: char, ink: Ink, ground: Ink) {
         let Some(at) = Self::at(x, y) else { return };
         let shape = font::shape(c)
             .or_else(|| font::shape('?'))
@@ -56,14 +57,14 @@ impl Grid {
     }
 
     /// Writes `text` rightwards from a cell, one character a cell.
-    pub fn say(&mut self, x: i32, y: i32, text: &str, ink: Ink, ground: Ink) {
+    pub(crate) fn say(&mut self, x: i32, y: i32, text: &str, ink: Ink, ground: Ink) {
         for (x, c) in (x..).zip(letters(text)) {
             self.put(x, y, c, ink, ground);
         }
     }
 
     /// The screen as 128 by 128 pixels, row by row.
-    pub fn pixels(&self) -> Vec<Ink> {
+    pub(crate) fn pixels(&self) -> Vec<Ink> {
         let side = SIDE as usize;
         let mut pixels = vec![Ink::BLACK; side * side * 64];
         for (at, cell) in self.cells.iter().enumerate() {

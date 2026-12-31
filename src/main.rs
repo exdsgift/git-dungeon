@@ -1,35 +1,15 @@
-//! git-dungeon draws a GitHub profile as a small exploration game made of the glyphs of a font, a
-//! looping GIF for a profile README. The game plays itself, screen after screen, and each turn has
-//! the next projects.
+//! The command line of git-dungeon: what it asks for, and the files it reads and writes.
 
-mod agents;
-mod collect;
-mod config;
-mod data;
 #[cfg(test)]
 mod docs;
-mod encode;
-mod font;
-mod game;
-mod grid;
-mod kinds;
-mod languages;
-mod noise;
-mod paint;
-mod palette;
-mod phosphor;
-mod screen;
-mod show;
-mod slots;
+#[cfg(test)]
+mod scratch;
 
-use collect::CollectError;
-use config::{Config, GIF_FILE, Picture};
-use data::Snapshot;
-use encode::{MOMENT, encode};
-use screen::Library;
+use git_dungeon::{
+    CollectError, Config, GIF_FILE, Library, MOMENT, Picture, Snapshot, collect, encode, play,
+};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use show::Slide;
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::ffi::OsString;
@@ -92,7 +72,7 @@ fn main() -> ExitCode {
         eprintln!("{}", usage());
         return ExitCode::from(USAGE_ERROR);
     };
-    match run(&options, collect::collect) {
+    match run(&options, collect) {
         Ok(report) => {
             println!("{report}");
             ExitCode::SUCCESS
@@ -174,30 +154,27 @@ fn run(options: &Options, read: Reader) -> Result<String, Box<dyn Error>> {
                 eprintln!("{problem}; the projects get new places");
                 BTreeMap::new()
             });
-            Snapshot {
-                places,
-                ..read(login, &config.projects)?
-            }
+            let mut snapshot = read(login, &config.projects)?;
+            snapshot.places = places;
+            snapshot
         }
         Source::Again => read_json::<Snapshot>(&options.out.join(DATA_FILE))
             .map_err(|problem| format!("{problem}; give a LOGIN"))?,
         Source::Example => Snapshot::example(),
     };
-    let places: Vec<&str> = library.places.keys().map(String::as_str).collect();
-    let fixed = fixed_places(&config, &snapshot);
-    snapshot.assign(&places, &fixed);
+    config.settle(&library, &mut snapshot);
 
     let mut drawn: Vec<Drawn> = Vec::new();
     for Picture { file, show } in &config.pictures {
-        let game = show::play(show, options.turn, &config, &library, &snapshot);
-        let Some((slides, screens)) = game else {
+        let game = play(show, options.turn, &config, &library, &snapshot);
+        let Some((names, screens)) = game else {
             let show = show.join(", ");
             eprintln!("{file} is not drawn: the profile has nothing to show in {show}");
             continue;
         };
         drawn.push(Drawn {
             file,
-            slides,
+            names,
             seconds: (screens.iter().flatten().count() * usize::from(MOMENT)).div_ceil(100),
             gif: encode(&screens)?,
         });
@@ -220,7 +197,7 @@ fn run(options: &Options, read: Reader) -> Result<String, Box<dyn Error>> {
 /// A picture: its file, the screens in it, how long they last and the GIF.
 struct Drawn<'a> {
     file: &'a str,
-    slides: Vec<Slide>,
+    names: Vec<String>,
     seconds: usize,
     gif: Vec<u8>,
 }
@@ -236,10 +213,9 @@ fn report(snapshot: &Snapshot, drawn: &[Drawn]) -> String {
         report += &format!("| `{name}` | {stars} | {issues} | {place} |\n");
     }
     for picture in drawn {
-        let slides: Vec<String> = picture.slides.iter().map(Slide::to_string).collect();
-        let (file, slides, seconds) = (picture.file, slides.join(", "), picture.seconds);
+        let (file, names, seconds) = (picture.file, picture.names.join(", "), picture.seconds);
         let size = picture.gif.len().div_ceil(1000);
-        report += &format!("\n- `{file}`: {slides}; {seconds} s, {size} KB");
+        report += &format!("\n- `{file}`: {names}; {seconds} s, {size} KB");
     }
     report
 }
@@ -258,22 +234,9 @@ fn load(options: &Options) -> Result<(Library, Config), Box<dyn Error>> {
     let file = options.config.as_deref();
     let mut config = Config::load(file.unwrap_or(Path::new(CONFIG_FILE)), &library)?;
     if let Some(name) = &options.screen {
-        config.pictures = vec![Picture {
-            file: GIF_FILE.to_owned(),
-            show: vec![show::full_name(name, &library)?],
-        }];
+        config = config.only(name, &library)?;
     }
     Ok((library, config))
-}
-
-/// The places the configuration gives to the projects shown, by their names as GitHub writes them.
-fn fixed_places(config: &Config, snapshot: &Snapshot) -> BTreeMap<String, String> {
-    let fixed = snapshot.repos.iter().filter_map(|repo| {
-        let mut places = config.places.iter();
-        let (_, place) = places.find(|(name, _)| name.eq_ignore_ascii_case(&repo.name))?;
-        Some((repo.name.clone(), place.clone()))
-    });
-    fixed.collect()
 }
 
 /// The places the projects had in an earlier run; none when there was no such run. The rest of the
@@ -317,7 +280,8 @@ fn replace_file(out: &Path, name: &str, contents: &[u8]) -> Result<(), Box<dyn E
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::screen::tests::{scratch, write};
+    use crate::scratch::{scratch, write};
+    use serde_json::{Value, json};
     use std::ffi::OsStr;
 
     fn parsed(line: &str) -> Option<Options> {
@@ -334,13 +298,18 @@ mod tests {
         }
     }
 
+    /// The example, with other values for these keys.
+    fn example(changes: Value) -> Snapshot {
+        let mut snapshot = serde_json::to_value(Snapshot::example()).unwrap();
+        for (key, value) in changes.as_object().unwrap() {
+            snapshot[key] = value.clone();
+        }
+        serde_json::from_value(snapshot).unwrap()
+    }
+
     /// Reads the example as if it were on GitHub.
     fn reader(login: &str, _: &[String]) -> Result<Snapshot, CollectError> {
-        let login = login.to_owned();
-        Ok(Snapshot {
-            login,
-            ..Snapshot::example()
-        })
+        Ok(example(json!({ "login": login })))
     }
 
     fn no_reader(login: &str, _: &[String]) -> Result<Snapshot, CollectError> {
@@ -432,7 +401,7 @@ mod tests {
         let out = scratch("another-shape");
         let mut old = serde_json::to_value(Snapshot::example()).unwrap();
         let repo = Snapshot::example().repos[0].name.clone();
-        old["places"] = serde_json::json!({ &repo: "tower" });
+        old["places"] = json!({ &repo: "tower" });
         old.as_object_mut().unwrap().remove("merged_week").unwrap();
         write(&out, DATA_FILE, old.to_string());
         run(&options("someone --screen title", &out), reader).unwrap();
@@ -496,11 +465,7 @@ mod tests {
             ("octo-hero/gone".to_owned(), "hold"),
         ];
         let kept: BTreeMap<_, _> = kept.map(|(name, place)| (name, place.to_owned())).into();
-        let old = Snapshot {
-            stars: 1,
-            places: kept.clone(),
-            ..Snapshot::example()
-        };
+        let old = example(json!({ "stars": 1, "places": kept }));
         write(&out, DATA_FILE, serde_json::to_string(&old).unwrap());
         run(&options("someone --screen title", &out), reader).unwrap();
         let now = places(&out);
@@ -551,7 +516,7 @@ mod tests {
                     config: path("wrong.toml"),
                     ..login()
                 },
-                "wrong.toml, show: \"towr\" is no screen",
+                "wrong.toml, show: no screen is called \"towr\"",
             ),
             (
                 Options {
@@ -616,8 +581,7 @@ mod tests {
         let pictures = "[[picture]]\nfile = \"a.gif\"\nshow = [\"place\", \"title\"]\n\
                         [[picture]]\nfile = \"b.gif\"\nshow = [\"party\"]\n";
         write(&dir, "my.toml", pictures);
-        let mut snapshot = Snapshot::example();
-        snapshot.agents.clear();
+        let snapshot = example(json!({ "agents": [] }));
         write(
             &dir,
             "out/dungeon.json",

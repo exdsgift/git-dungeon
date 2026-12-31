@@ -44,7 +44,7 @@ pub fn keys(kind: Kind) -> &'static [&'static str] {
             "kind", "title", "count", "sign", "of", "per_page", "at", "step", "every",
         ],
         Kind::Fight => &["kind", "title", "count", "sign"],
-        Kind::Foe => &["name", "every"],
+        Kind::Foe => &["name", "every", "arena"],
     }
 }
 
@@ -114,6 +114,7 @@ pub struct RawFoe {
     pub name: Option<String>,
     pub ink: Option<String>,
     pub every: Option<i64>,
+    pub arena: Option<String>,
     #[serde(default)]
     pub pose: Vec<RawArt>,
     #[serde(default)]

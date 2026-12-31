@@ -19,6 +19,9 @@ const TREES: [&str; 6] = ["ink", "dusk", "moss", "olive", "ink", "dusk"];
 const MOMENTS: i64 = 12;
 const MOST_MOMENTS: i64 = 600;
 
+/// Where a foe is fought when its file does not say.
+const ARENA: &str = "altar";
+
 /// How far the party walks through a room at most.
 const MOST_STEPS: i32 = 120;
 
@@ -394,6 +397,7 @@ impl Check {
             name,
             ink,
             every,
+            arena: raw.arena.unwrap_or_else(|| ARENA.to_owned()),
             poses,
             art: self.art(raw.art),
         }
