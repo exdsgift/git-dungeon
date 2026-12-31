@@ -1992,8 +1992,16 @@ mod tests {
             let (config, snapshot) = (Config::default(), filled(99));
             let library = Library::load(None).unwrap();
             let weigh = |what: &str, slide: &Slide| {
-                let played =
-                    || run(bare(&[slide.clone()]), 0, &config, &library, &snapshot).unwrap();
+                let played = || {
+                    run(
+                        bare(std::slice::from_ref(slide)),
+                        0,
+                        &config,
+                        &library,
+                        &snapshot,
+                    )
+                    .unwrap()
+                };
                 weigh_game_of(what, 0, &snapshot, &played, SCREEN);
             };
             for (name, weather) in library
