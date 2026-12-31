@@ -206,10 +206,15 @@ strikes with its contributions, the best one hardest. How it ends is a matter of
 
 | Your week, beside your usual one | What happens                                                             |
 | -------------------------------- | ------------------------------------------------------------------------ |
-| Half as much again, or more      | **Triumph.** The foe bursts, and leaves something on the altar           |
-| About the same                   | **Victory.** The foe falls. So it does if you are new, or did nothing in most of the eight weeks before |
+| Half as much again, or more      | **Triumph.** The foe bursts, and leaves three pieces of loot on the altar |
+| About the same                   | **Victory.** The foe falls, and often leaves a piece of loot. So it does if you are new, or did nothing in most of the eight weeks before |
 | Less than two fifths             | **Retreat.** The foe stands, and everybody leaves in one piece           |
 | Less than a fifth, or nothing    | **Rest.** No fight: a camp, a lake, snow, a night's sleep, the dawn or a meadow, another one in each game |
+
+Your contributions decide how it ends, and chance only how it looks. The same foe may come back tomorrow in
+other colours, with a crown, horns or little ones at its feet. A long streak makes it look mightier, with an
+aura that grows from 7, 30, 100 and 365 days on, and never harder to beat. It also brings better loot: what a
+foe leaves on the altar is common, rare or, if you are lucky, legendary.
 
 Nobody ever falls, a day off costs nothing, and next week is another week. Legacy is the code nobody dares to touch, Flaky goes dark now and then, and Backlog
 eats everything.

@@ -14,7 +14,7 @@ use crate::names::{self, Asked};
 use crate::noise::noise;
 use crate::screen::{Library, Of, Room, shipped};
 use crate::slots::Scope;
-use crate::story::{self, fight::Chapter, room::Visit};
+use crate::story::{self, fight::Chapter, look::Look, room::Visit};
 use std::fmt;
 
 /// One screen of a profile. A project is told by its position among those shown, the rest by the
@@ -216,7 +216,7 @@ pub fn play(
 ) -> Option<(Vec<String>, Vec<Vec<Grid>>)> {
     let slides = slides(names, turn, library, snapshot).into_iter();
     let drawn = slides.filter_map(|slide| {
-        let scene = draw(&slide, config, library, snapshot)?;
+        let scene = draw(&slide, turn, config, library, snapshot)?;
         Some((slide, scene))
     });
     let (slides, scenes): (Vec<Slide>, Vec<Scene>) = drawn.unzip();
@@ -289,8 +289,14 @@ fn alone(slide: &Slide, scene: Scene, library: &Library, snapshot: &Snapshot) ->
     scene.frames
 }
 
-/// Draws a screen, if there is something to show on it.
-fn draw(slide: &Slide, config: &Config, library: &Library, snapshot: &Snapshot) -> Option<Scene> {
+/// Draws a screen of the game of a turn, if there is something to show on it.
+fn draw(
+    slide: &Slide,
+    turn: u64,
+    config: &Config,
+    library: &Library,
+    snapshot: &Snapshot,
+) -> Option<Scene> {
     let pals = agents::choose(&config.agents, &snapshot.agents);
     let pals = pals.expect("the configuration names no unknown agent");
     let hero = &config.hero;
@@ -338,7 +344,9 @@ fn draw(slide: &Slide, config: &Config, library: &Library, snapshot: &Snapshot) 
             let foe = library.foes.get(foe)?;
             let fight = library.fights.get(&foe.arena)?;
             let merged: Vec<u32> = friends.iter().map(|pal| pal.merged).collect();
-            let story = story::fight::fight(&snapshot.days, &snapshot.collected, &merged);
+            let mut story = story::fight::fight(&snapshot.days, &snapshot.collected, &merged);
+            let seed = hash(&format!("{} {} {turn}", snapshot.login, snapshot.collected));
+            story.look = Look::new(seed, turn, snapshot.come().streak, story.chapter);
             fight::draw(fight, foe, &story, &party, &person)
         }
         Slide::Rest { rest, foe } => {
@@ -566,6 +574,46 @@ mod tests {
     }
 
     #[test]
+    fn each_game_has_its_own_look_of_the_same_fight() {
+        let library = library();
+        let snapshot = example(&library);
+        let fight = |turn, snapshot: &Snapshot| {
+            let (_, moments) = played(&["foes/bug"], turn, snapshot).unwrap();
+            moments
+        };
+        let games: Vec<Vec<Grid>> = (0..12).map(|turn| fight(turn, &snapshot)).collect();
+        for (turn, game) in (0..).zip(&games) {
+            assert!(*game == fight(turn, &snapshot), "{turn}");
+            assert_eq!(game.len(), games[0].len());
+            for (t, (now, first)) in game.iter().zip(&games[0]).enumerate() {
+                // The party, its word and the numbers, whatever the foe looks like.
+                for (x, y) in (0..16).flat_map(|x| (11..16).map(move |y| (x, y))) {
+                    assert_eq!(now.get(x, y), first.get(x, y), "{turn}, {t}: {x}, {y}");
+                }
+            }
+        }
+        assert!(games.windows(2).all(|pair| pair[0] != pair[1]));
+        // The guide says that the first of the invented profile has the plain foe.
+        assert!(says(&games[0][0], 9, 2, "Bug", Ink::WINE));
+        assert_eq!(games[0][0].get(8, 7), cell('◉', Ink::GOLD, Ink::BLACK));
+        // Another day and another person have others at the same turn. The odd ones are never plain.
+        let foe = |grid: &Grid| {
+            let cells = (6..=11).flat_map(|x| (5..=9).map(move |y| (x, y)));
+            cells.map(|(x, y)| grid.get(x, y)).collect::<Vec<_>>()
+        };
+        let mut others = [snapshot.clone(), snapshot.clone()];
+        others[0].login = "someone".to_owned();
+        others[1].collected = "2026-12-31".to_owned();
+        for other in others {
+            assert!(
+                [1, 3, 5]
+                    .iter()
+                    .any(|&turn| foe(&fight(turn, &other)[0]) != foe(&games[turn as usize][0]))
+            );
+        }
+    }
+
+    #[test]
     fn with_few_projects_the_other_entries_are_left_out() {
         let library = library();
         let mut snapshot = example(&library);
@@ -591,7 +639,7 @@ mod tests {
         let lengths = [land, party, land, room, fight, land, room, spells, chart];
         assert_eq!(slides.len(), lengths.len());
         for (nth, (slide, length)) in slides.iter().zip(lengths).enumerate() {
-            let whole = draw(slide, &config, &library, &snapshot).unwrap().frames;
+            let whole = draw(slide, 0, &config, &library, &snapshot).unwrap().frames;
             let (length, now) = (length.min(whole.len()), &screens[nth]);
             assert_eq!(now.len(), length.max(36), "{slide}");
             for (t, (now, whole)) in now.iter().zip(&whole[..length]).enumerate() {
@@ -612,7 +660,7 @@ mod tests {
         let (show, snapshot) = (owned(&["party", "chart"]), example(library));
         let (_, screens) = play(&show, turn, &config, library, &snapshot).unwrap();
         let party = Slide::List("party".to_owned());
-        let whole = draw(&party, &config, library, &snapshot).unwrap().frames;
+        let whole = draw(&party, 0, &config, library, &snapshot).unwrap().frames;
         assert_eq!(screens[0].len(), 36);
         (screens[0][2..34].to_vec(), whole)
     }
@@ -679,7 +727,7 @@ mod tests {
         ] {
             let show = owned(show);
             let first = &slides(&show, 0, &library, &snapshot)[0];
-            let whole = draw(first, &config, &library, &snapshot).unwrap();
+            let whole = draw(first, 0, &config, &library, &snapshot).unwrap();
             let (_, screens) = play(&show, 0, &config, &library, &snapshot).unwrap();
             assert!(screens[0][0] == whole.frames[0], "{show:?}");
         }
@@ -690,7 +738,7 @@ mod tests {
         let (config, library) = (Config::default(), library());
         let mut snapshot = example(&library);
         let whole = |slide: &Slide, snapshot: &Snapshot| {
-            draw(slide, &config, &library, snapshot).unwrap().frames
+            draw(slide, 1, &config, &library, snapshot).unwrap().frames
         };
         for name in ["title", "place", "chart", "fight", "party", "spells"] {
             let slide = &slides(&owned(&[name]), 1, &library, &snapshot)[0];
@@ -950,13 +998,13 @@ mod tests {
         let shown = slides(&owned(&["place"]), 3, &library, &snapshot);
         assert_eq!(shown, [place(3, "harbour")]);
         let config = Config::default();
-        assert!(draw(&shown[0], &config, &library, &snapshot).is_some());
+        assert!(draw(&shown[0], 0, &config, &library, &snapshot).is_some());
         // Every foe has its week, also the new one.
         let mut foes = BTreeSet::new();
         for week in 0..library.foes.len() as i64 {
             snapshot.collected = civil_date(20_817 + week * 7);
             let shown = slides(&owned(&["fight"]), 0, &library, &snapshot);
-            assert!(draw(&shown[0], &config, &library, &snapshot).is_some());
+            assert!(draw(&shown[0], 0, &config, &library, &snapshot).is_some());
             let [Slide::Fight(foe) | Slide::Rest { foe, .. }] = &shown[..] else {
                 panic!("{shown:?} is no fight");
             };
@@ -979,7 +1027,7 @@ mod tests {
             ..Config::default()
         };
         let first = |slide: &Slide| {
-            let scene = draw(slide, &config, &library, &snapshot).unwrap();
+            let scene = draw(slide, 0, &config, &library, &snapshot).unwrap();
             alone(slide, scene, &library, &snapshot).swap_remove(0)
         };
         let hero = cell('★', Ink::PINK, Ink::BLACK);
@@ -1109,6 +1157,17 @@ mod tests {
         fn every_fight_is_light() {
             let foes = Library::load(None).unwrap().foes.into_keys();
             weigh_each(foes.map(|name| format!("foes/{name}")), &filled(99));
+            // The largest one in some of its looks, with the strongest aura, up to a triumph and its loot.
+            let mut long = filled(99);
+            let last = long.days.len() - 8;
+            long.days[last..].iter_mut().for_each(|day| day.count = 99);
+            let mut come = long.come();
+            come.streak = 365;
+            long.progress = Some(come);
+            for turn in 1..=4 {
+                let backlog = owned(&["foes/backlog"]);
+                weigh(&backlog, turn, &Config::default(), &long, SCREEN);
+            }
         }
 
         #[test]

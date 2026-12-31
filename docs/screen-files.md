@@ -45,7 +45,9 @@ git-dungeon --example --screen rooms/tower --output-dir out
 `--screen` takes the name of the file: `tower` for a place, `rooms/tower` for a room, `party` for a
 list, `bug` for a foe, `title` for the title. If a place has the name of a list, that shows the list:
 `places/NAME` is always the place. A room of the fight shows with any of its foes. With more titles, add
-`--turn 1` for the second, and so on.
+`--turn 1` for the second, and so on. A foe drawn so, without `--turn`, is as its file says, and with `--turn 1`,
+`--turn 2` and on it comes in some of its [variants](#foes). It always has the aura of the invented
+profile's streak.
 
 A mistake in any file stops the program before it draws. It tells the file, the place and what to do,
 for all the mistakes it finds.
@@ -408,6 +410,12 @@ ink = "navy"
 A foe has no `kind`. The last row of a pose goes on row 9, above the altar, and its columns depend on
 how wide it is: 7 to 9 for three, 6 to 9 for four, 6 to 10 for five.
 
+A foe comes in variants, and its file has nothing to say about it. In two games out of three, on average, each
+colour becomes another one, but for white and the darkest; its name takes the light one; and it has something more:
+a crown, horns, wings, a scar, a shadow, a flame, arms or little ones. That takes the row above the pose and a column on each
+side, over the `[[art]]` that is there. The [streak](configuration.md#how-a-fight-looks) lights an aura around all of it,
+in rows 4 to 9 and columns 5 to 11, over what is dark there; a blow puts it out for a moment.
+
 The program draws the rest of the fight. In a week of rest the foe sleeps in its first pose, and its eyes, `◉`
 and `•`, are closed:
 
@@ -417,6 +425,7 @@ and `•`, are closed:
 | Rows 11 to 14, columns 2 to 8 | The party, who hops up to row 11 to strike, and a word below it |
 | Rows 12 and 13, columns 10 to 13 | The life and the damage                             |
 | Rows 6 and 7, from column 8 | The blow and its number, for two moments, over everything; that of the best day is larger, from row 4 to 9 |
+| Rows 7 to 10, columns 5 to 11 | The star and the loot, once the foe is beaten |
 | Rows 4 to 9         | The end, once the foe is beaten: neither its poses nor its `[[art]]` are there any more |
 
 A day lasts 10 moments and the seven 70; the end takes 26, from the last blow that counts. With `every = 10`, a `beat` changes with each day.

@@ -460,6 +460,7 @@ mod tests {
                 glyph: '▒',
                 ink: Tint::Ink(Ink::GOLD),
                 ground: Ink::BLACK,
+                is_steady: false,
             }]],
             flicker: vec![],
             every: 12,
