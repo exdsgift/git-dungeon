@@ -1,6 +1,6 @@
 [package]
 name = "git-dungeon"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Your GitHub profile as a small dungeon game that plays itself, a looping GIF for a profile README."
