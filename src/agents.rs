@@ -339,6 +339,7 @@ pub fn choose(list: &str, usage: &[Usage]) -> Result<Vec<Pal>, String> {
         let known = usage.iter().find(|found| found.agent == agent.id);
         let merged = known.map_or(0, |found| found.merged);
         Pal {
+            id: agent.id,
             name: agent.name.to_owned(),
             glyph: agent.glyph,
             ink: agent.ink,
