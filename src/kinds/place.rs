@@ -25,6 +25,9 @@ const STEP: usize = 3;
 /// changes on the screen weighs.
 const GONE: [i32; 3] = [2, 5, LEAF];
 
+/// The moment when the door has gone, for whoever turns animations off.
+pub const STILL: usize = CLOSED + 2 * STEP;
+
 /// What is written across the door.
 const SIGN: [&str; 2] = ["New", " place"];
 const SIGN_ROW: i32 = 6;
@@ -386,6 +389,8 @@ mod tests {
                 |grid: &Grid, t: usize| (1..15).all(|y| grid.get(7, y) == bare[t].get(7, y));
             assert!(is_open(now, t) || !is_open(before, t - 1), "{t}");
         }
-        assert!(scene.frames[CLOSED + 2 * STEP..] == bare[CLOSED + 2 * STEP..]);
+        assert!(
+            scene.frames[STILL..] == bare[STILL..] && scene.frames[STILL - 1] != bare[STILL - 1]
+        );
     }
 }

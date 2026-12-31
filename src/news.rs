@@ -4,7 +4,7 @@
 use crate::agents::{self, hearts};
 use crate::config::Config;
 use crate::data::{Repo, Snapshot, Usage, day_number};
-use crate::screen::{Letter, Library, Of, Room};
+use crate::screen::{Letter, Library, List, Of, Room};
 use crate::show::{Slide, room_in};
 use crate::story::fight::{Chapter, chapter};
 use serde::{Deserialize, Serialize};
@@ -249,27 +249,41 @@ fn is_best(snapshot: &Snapshot) -> bool {
     yesterday > others
 }
 
-/// `snapshot` as it was before some of its news, for a screen where numbers go up.
+/// What was seen before the day of the reading.
+fn before(snapshot: &Snapshot) -> Option<&Marks> {
+    snapshot.seen.as_ref()?.before.as_ref()
+}
+
+/// The stars a project had when a game last showed it.
+pub fn stars_before(snapshot: &Snapshot, project: usize) -> Option<u32> {
+    let seen = before(snapshot)?
+        .projects
+        .get(&snapshot.repos[project].name)?;
+    Some(seen.stars)
+}
+
+/// The hearts an agent had when a game last told of them.
+pub fn hearts_before(snapshot: &Snapshot, agent: &str) -> Option<u8> {
+    Some(before(snapshot)?.agents.get(agent)?.hearts)
+}
+
+/// `snapshot` as it was before some of its news, for a screen where numbers go up. The hearts are not in it.
 pub fn undone(snapshot: &Snapshot, news: &[News]) -> Snapshot {
-    let (mut before, mut come) = (snapshot.clone(), snapshot.come());
+    let (mut undone, mut come) = (snapshot.clone(), snapshot.come());
     for one in news {
         match one {
             News::Level { from } => come.level = *from,
-            News::Streak(days) => come.streak = days - 1,
+            News::Streak(_) => {
+                come.streak = before(snapshot).map_or(come.streak, |seen| seen.streak)
+            }
             News::AgentLevel { agent, from } => {
                 come.agents.insert(agent.clone(), *from);
-            }
-            News::Heart(agent) => {
-                let used = before.agents.iter_mut().find(|used| used.agent == *agent);
-                if let Some(used) = used {
-                    used.merged = agents::a_heart_less(used.merged);
-                }
             }
             _ => {}
         }
     }
-    before.progress = Some(come);
-    before
+    undone.progress = Some(come);
+    undone
 }
 
 /// What the game of a turn tells on these screens, among what they have a place for. One that was asked
@@ -301,11 +315,18 @@ pub fn told(
         News::Project(at) => first(
             &|slide| matches!(slide, Slide::Place { project, is_named: false, .. } if project == at),
         ),
-        News::Streak(_) | News::Level { .. } => first(&|slide| party(slide, library).is_some()),
+        News::Streak(_) => first(&|slide| party(slide, library).is_some()),
+        News::Level { .. } => {
+            first(&|slide| party(slide, library).is_some_and(|list| says(list, "{level}")))
+        }
         News::Floor { .. } => first(&|slide| room(slide, library).is_some()),
         News::AgentLevel { agent, .. } | News::Heart(agent) => first(&|slide| {
-            let per_page = party(slide, library);
-            per_page.is_some_and(|per_page| page(per_page).iter().any(|pal| pal.id == agent))
+            let slot = match one {
+                News::Heart(_) => "{agent.hearts}",
+                _ => "{agent.level}",
+            };
+            let has_agent = |list: &List| page(list.per_page).iter().any(|pal| pal.id == agent);
+            party(slide, library).is_some_and(|list| has_agent(list) && says_of_each(list, slot))
         }),
         News::Star(at) => {
             first(&|slide| room(slide, library).is_some_and(|(_, project)| project == *at))
@@ -340,13 +361,26 @@ fn room<'a>(slide: &'a Slide, library: &'a Library) -> Option<(&'a Room, usize)>
     }
 }
 
-/// How many agents a page of a screen has, if it lists them.
-pub fn party(slide: &Slide, library: &Library) -> Option<usize> {
+/// Whether a list writes a slot for each of its items.
+fn says_of_each(list: &List, slot: &str) -> bool {
+    list.item.text.iter().any(|text| text.say.contains(slot))
+}
+
+/// Whether a list writes a slot anywhere.
+fn says(list: &List, slot: &str) -> bool {
+    let common = &list.common;
+    let texts = common.text.iter().map(|text| &text.say);
+    let mut all = texts.chain(&common.count).chain([&common.title]);
+    all.any(|say| say.contains(slot)) || says_of_each(list, slot)
+}
+
+/// The list of a screen, if it is one of agents.
+fn party<'a>(slide: &Slide, library: &'a Library) -> Option<&'a List> {
     let Slide::List(name) = slide else {
         return None;
     };
     let list = library.lists.get(name)?;
-    (list.of == Of::Agents).then_some(list.per_page)
+    (list.of == Of::Agents).then_some(list)
 }
 
 #[cfg(test)]
@@ -836,5 +870,46 @@ mod tests {
             snapshot.compare(BTreeSet::new());
             facts(&snapshot);
         }
+    }
+
+    #[test]
+    fn a_list_tells_only_of_the_numbers_it_has() {
+        let snapshot = everything();
+        let mut library = Library::load(None).unwrap();
+        let game = |library: &Library| {
+            let slides = slides(
+                &["party".to_owned(), "chart".to_owned()],
+                0,
+                library,
+                &snapshot,
+            );
+            told(&slides, 0, &Config::default(), library, &snapshot).news
+        };
+        assert_eq!(game(&library), [Streak(100), Level { from: 22 }]);
+        // Without the level of the person, that of an agent has its place, and then its heart.
+        let list = library.lists.get_mut("party").unwrap();
+        list.common.title = "Party".to_owned();
+        let agent = || "claude".to_owned();
+        let level = AgentLevel {
+            agent: agent(),
+            from: 14,
+        };
+        assert_eq!(game(&library), [Streak(100), level]);
+        let texts = &mut library.lists.get_mut("party").unwrap().item.text;
+        texts.retain(|text| !text.say.contains("{agent.level}"));
+        assert_eq!(game(&library), [Streak(100), Heart(agent())]);
+    }
+
+    #[test]
+    fn what_was_before_is_what_was_seen() {
+        let snapshot = after(|marks| {
+            marks.streak = 5;
+            marks.agents.get_mut("claude").unwrap().hearts = 3;
+            project(marks, 0).stars = 340;
+        });
+        assert_eq!(undone(&snapshot, &[Streak(100)]).come().streak, 5);
+        assert_eq!(hearts_before(&snapshot, "claude"), Some(3));
+        assert_eq!(stars_before(&snapshot, 0), Some(340));
+        assert_eq!(undone(&snapshot, &facts(&snapshot)).agents, snapshot.agents);
     }
 }

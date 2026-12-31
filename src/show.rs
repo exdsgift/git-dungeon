@@ -217,13 +217,13 @@ fn next_room(
     }
 }
 
-/// Adds to the screens of a game what comes by chance: one weather over all the places, and an encounter in one
-/// of the rooms, in the first that has space for it. What was asked for by its name stays plain. Where
-/// something new happens, in `busy` by its position, that is enough to look at: the room has no encounter,
-/// and the day a place opens is clear.
+/// Adds to the screens of a game what comes by chance: one weather over all the places, unless it `is_clear`, and
+/// an encounter in one of the rooms, in the first that has space for it. What was asked for by its name stays
+/// plain, and a room where something new happens, which is in `busy` by its position, has enough of that.
 fn surprise(
     slides: &mut [Slide],
     busy: &BTreeSet<usize>,
+    is_clear: bool,
     turn: u64,
     library: &Library,
     snapshot: &Snapshot,
@@ -232,11 +232,8 @@ fn surprise(
     let day = &snapshot.collected;
     let game = |what: &str| hash(&format!("{} {day} {turn} {what}", snapshot.login));
 
-    let mut places = (0..).zip(slides.iter());
-    let opens =
-        places.any(|(nth, slide)| matches!(slide, Slide::Place { .. }) && busy.contains(&nth));
     let sky = match weather(person, game("weather"), turn, is_winter(day)) {
-        _ if opens => Weather::Clear,
+        _ if is_clear => Weather::Clear,
         sky => sky,
     };
     let mut rooms = Vec::new();
@@ -307,7 +304,7 @@ fn room_of<'a>(place: &'a str, repo: &Repo, library: &Library) -> &'a str {
 
 /// The game of a turn, counted from 0: its screens, by the names that ask for them, what each one shows,
 /// moment by moment, and what the game tells of what is new, for
-/// [`remember`](Snapshot::remember). A screen without data is left out, and there is none when all of them are.
+/// [`remember`](Snapshot::remember). The first moments of the first screen may come last, as a loop. A screen without data is left out, and there is none when all of them are.
 /// `names` are those of a [`Picture`](crate::Picture), read or made with this same `library`, and the
 /// projects of `snapshot` are settled in their places.
 pub fn play(
@@ -333,7 +330,18 @@ pub fn play(
     }
     if !config.is_plain {
         let busy = (0..slides.len()).filter(|&nth| !news[nth].is_empty());
-        surprise(&mut slides, &busy.collect(), turn, library, snapshot);
+        // These move much of the screen, and with the weather they would weigh too much.
+        let is_great =
+            |one: &News| matches!(one, News::Project(_) | News::Floor { .. } | News::BestDay);
+        let is_clear = told.news.iter().any(is_great);
+        surprise(
+            &mut slides,
+            &busy.collect(),
+            is_clear,
+            turn,
+            library,
+            snapshot,
+        );
     }
     let slides = slides.into_iter().zip(news);
     let (names, screens) = run(slides.collect(), turn, config, library, snapshot)?;
@@ -355,11 +363,8 @@ fn run(
     let (slides, scenes): (Vec<(Slide, Vec<News>)>, Vec<Scene>) = drawn.unzip();
     let is_alone = slides.len() == 1;
     let whole = |slide: &Slide, news: &[News], scene: Scene, snapshot: &Snapshot| {
-        // The way down has to come first, and not the open chest.
-        if new_floor(news).is_some() && is_alone {
-            scene.frames
-        } else if is_alone {
-            alone(slide, scene, library, snapshot)
+        if is_alone {
+            alone(slide, news, scene, library, snapshot)
         } else {
             part(slide, scene, turn, library)
         }
@@ -373,24 +378,66 @@ fn run(
             return now;
         }
         let list = &library.lists[name];
-        let rises = rises(list, news, is_alone, now.len(), config, snapshot);
+        let rises = rises(list, news, is_alone, config, snapshot);
         let stage = |past: usize| {
             let left: Vec<News> = rises[past..].iter().map(|rise| rise.news.clone()).collect();
             let before = news::undone(snapshot, &left);
-            let scene = draw(slide, news, turn, config, library, &before);
-            whole(slide, news, scene.expect("the same as now"), &before)
+            let mut items = items(list, config, &before);
+            if let Items::Agents(pals) = &mut items {
+                for pal in pals
+                    .iter_mut()
+                    .filter(|pal| left.contains(&News::Heart(pal.id.to_owned())))
+                {
+                    pal.hearts = news::hearts_before(snapshot, pal.id).unwrap_or(pal.hearts);
+                }
+            }
+            let scene = list::draw(list, &person(&before), &items);
+            whole(slide, news, scene.expect("as many as now"), &before)
         };
         let mut stages: Vec<Vec<Grid>> = (0..rises.len()).map(stage).collect();
         stages.push(now);
         list::rise(list, &stages, &rises)
     });
-    let screens = match slides.len() {
+    let mut screens: Vec<Vec<Grid>> = match slides.len() {
         0 => return None,
         1 => screens.collect(),
         _ => game::join(screens),
     };
+    // Whoever turns animations off sees the first picture alone, which has to show what is new. What comes
+    // before that goes to the end of the loop.
+    let (slide, news) = &slides[0];
+    let still = still(slide, news, is_alone, config, library, snapshot);
+    if still > 0 {
+        let early = screens[0].drain(..still).collect();
+        screens.push(early);
+    }
     let names = slides.iter().map(|(slide, _)| slide.to_string());
     Some((names.collect(), screens))
+}
+
+/// How many moments of the first screen of a loop pass before all its news are there. A room by itself has
+/// already seen to it, but for the way down.
+fn still(
+    slide: &Slide,
+    news: &[News],
+    is_alone: bool,
+    config: &Config,
+    library: &Library,
+    snapshot: &Snapshot,
+) -> usize {
+    match slide {
+        _ if news.is_empty() => 0,
+        Slide::Place { .. } => place::STILL,
+        Slide::List(name) => {
+            let rises = rises(&library.lists[name], news, is_alone, config, snapshot);
+            rises.last().map_or(0, |rise| rise.at + list::GLEAM)
+        }
+        _ if new_floor(news).is_some() => stairs::STILL,
+        _ if is_alone => 0,
+        _ => room_in(slide, library).map_or(0, |(room, project)| {
+            room::still(room, &visit(room, project, news, snapshot))
+        }),
+    }
 }
 
 /// The floor the person was on before a new one, if that is among the news.
@@ -401,13 +448,11 @@ fn new_floor(news: &[News]) -> Option<u32> {
     })
 }
 
-/// When each piece of news shows in a list of agents that lasts so many moments: one after the other from
-/// when its page is seen.
+/// When each piece of news shows in a list of agents: one after the other from when its page is seen.
 fn rises<'a>(
     list: &List,
     news: &'a [News],
     is_alone: bool,
-    moments: usize,
     config: &Config,
     snapshot: &Snapshot,
 ) -> Vec<Rise<'a>> {
@@ -422,9 +467,9 @@ fn rises<'a>(
         };
         // Only by itself a list goes through all its pages.
         let page = item.filter(|_| is_alone).unwrap_or(0) / list.per_page;
-        let at = page * list.per_page * list.every + FIRST_NEWS + nth * NEXT_NEWS;
+        let long = list.per_page.saturating_mul(list.every).max(LEAST);
         Rise {
-            at: at.min(moments - 1),
+            at: page * long + FIRST_NEWS + nth * NEXT_NEWS,
             item,
             news: one,
         }
@@ -461,12 +506,16 @@ fn part(slide: &Slide, scene: Scene, turn: u64, library: &Library) -> Vec<Grid> 
         }
     };
     let moments = scene.frames.into_iter().skip(start).take(length);
-    let mut moments: Vec<Grid> = moments.collect();
-    // A shorter one goes on with its end: the last item active, or the star blinking over the chest.
     let end = match slide {
         Slide::List(name) => library.lists[name].every,
         _ => 2,
     };
+    last(moments.collect(), end)
+}
+
+/// Makes some moments last as long as the shortest screen. They go on with their `end`: the last item active,
+/// or the star blinking over the chest.
+fn last(mut moments: Vec<Grid>, end: usize) -> Vec<Grid> {
     while moments.len() < LEAST {
         moments.push(moments[moments.len() - end].clone());
     }
@@ -482,18 +531,57 @@ pub fn room_in<'a>(slide: &'a Slide, library: &'a Library) -> Option<(&'a Room, 
     }
 }
 
-/// The visit of a project, by its position among those shown, to a room.
-fn visit(room: &Room, project: usize, snapshot: &Snapshot) -> Visit {
-    story::room::visit(room, snapshot.repos[project].stars)
+/// The visit of a project, by its position among those shown, to a room where these news happen.
+fn visit(room: &Room, project: usize, news: &[News], snapshot: &Snapshot) -> Visit {
+    let stars = snapshot.repos[project].stars;
+    let falls = news.contains(&News::Star(project));
+    Visit {
+        falls: falls.then(|| news::stars_before(snapshot, project).unwrap_or(stars)),
+        beats: news.contains(&News::Issue(project)),
+        ..story::room::visit(room, stars)
+    }
 }
 
 /// The whole of a screen that is the only one, as a loop.
-fn alone(slide: &Slide, scene: Scene, library: &Library, snapshot: &Snapshot) -> Vec<Grid> {
+fn alone(
+    slide: &Slide,
+    news: &[News],
+    scene: Scene,
+    library: &Library,
+    snapshot: &Snapshot,
+) -> Vec<Grid> {
+    if let Slide::List(name) = slide
+        && !news.is_empty()
+    {
+        // Each page lasts long enough for the news on it.
+        let list = &library.lists[name];
+        let pages = scene
+            .frames
+            .chunks(list.per_page.saturating_mul(list.every));
+        return pages
+            .flat_map(|page| last(page.to_vec(), list.every))
+            .collect();
+    }
     let scene = match room_in(slide, library) {
-        Some((room, project)) => room::alone(room, &visit(room, project, snapshot), scene),
-        None => scene,
+        // The way down comes before the room, whose loop would begin at the open chest.
+        Some((room, project)) if new_floor(news).is_none() => {
+            room::alone(room, &visit(room, project, news, snapshot), scene)
+        }
+        _ => scene,
     };
     scene.frames
+}
+
+/// What a screen that is about nobody else says.
+fn person(snapshot: &Snapshot) -> Scope<'_> {
+    Scope {
+        snapshot,
+        level: snapshot.level(),
+        repo: None,
+        agent: None,
+        language: None,
+        page: (1, 1),
+    }
 }
 
 /// What a list lists.
@@ -522,14 +610,7 @@ fn draw(
     let friends = &pals[..pals.len().min(2)];
     let mut party = vec![(hero.glyph, hero.ink)];
     party.extend(friends.iter().map(|pal| (pal.glyph, pal.ink)));
-    let person = Scope {
-        snapshot,
-        level: snapshot.level(),
-        repo: None,
-        agent: None,
-        language: None,
-        page: (1, 1),
-    };
+    let person = person(snapshot);
     let about = |project: usize| {
         let repo = Some(snapshot.repos.get(project)?);
         Some(Scope { repo, ..person })
@@ -551,9 +632,7 @@ fn draw(
         }
         Slide::Room { .. } | Slide::Dug { .. } => {
             let (room, project) = room_in(slide, library)?;
-            let mut visit = visit(room, project, snapshot);
-            visit.falls = news.contains(&News::Star(project));
-            visit.beats = news.contains(&News::Issue(project));
+            let visit = visit(room, project, news, snapshot);
             let (of, about) = (snapshot.repos.len(), about(project)?);
             let mut scene = room::draw(room, &visit, &about, &pals, hero, project, of);
             if let Some(from) = new_floor(news) {
@@ -1023,7 +1102,7 @@ mod tests {
             let slide = &slides(&owned(&[name]), 1, &library, &snapshot)[0];
             let (shown, project) = room_in(slide, &library).unwrap();
             let frames = whole(slide, &snapshot);
-            let visit = visit(shown, project, &snapshot);
+            let visit = visit(shown, project, &[], &snapshot);
             let expected = room::alone(shown, &visit, Scene { frames });
             assert!(moments == expected.frames, "{name}");
         }
@@ -1253,7 +1332,14 @@ mod tests {
     fn game(show: &[&str], turn: u64, library: &Library, snapshot: &Snapshot) -> Vec<Slide> {
         let show = owned(show);
         let mut slides = slides(&show, turn, library, snapshot);
-        surprise(&mut slides, &BTreeSet::new(), turn, library, snapshot);
+        surprise(
+            &mut slides,
+            &BTreeSet::new(),
+            false,
+            turn,
+            library,
+            snapshot,
+        );
         slides
     }
 
@@ -1446,7 +1532,7 @@ mod tests {
         };
         let first = |slide: &Slide| {
             let scene = draw(slide, &[], 0, &config, &library, &snapshot).unwrap();
-            alone(slide, scene, &library, &snapshot).swap_remove(0)
+            alone(slide, &[], scene, &library, &snapshot).swap_remove(0)
         };
         let hero = cell('★', Ink::PINK, Ink::BLACK);
         let goose = cell('♪', Ink::WHITE, Ink::BLACK);
@@ -1518,11 +1604,10 @@ mod tests {
         assert_eq!(told.news, [News::Floor { from: 39 }, News::Star(0)]);
         let (others, without, told) = game(&show, 0, &config, &old);
         assert_eq!((others, told.news.len()), (names, 0));
-        assert!(screens[1] == without[1]);
         // The way down comes before the room, by itself too.
         assert_eq!(screens[2].len(), without[2].len() + 40);
         let alone = game(&["room"], 0, &config, &snapshot).1;
-        assert_eq!(alone[0].len(), screens[2].len());
+        assert_eq!(alone.concat().len(), screens[2].len());
 
         // The door opens within the time of any other place.
         let snapshot = with_news(&library, &[new, star, floor]);
@@ -1552,7 +1637,14 @@ mod tests {
         // The first project is in every third game.
         for turn in (0..60).step_by(3) {
             let mut slides = slides(&show, turn, &library, &snapshot);
-            surprise(&mut slides, &BTreeSet::from([1]), turn, &library, &snapshot);
+            surprise(
+                &mut slides,
+                &BTreeSet::from([1]),
+                false,
+                turn,
+                &library,
+                &snapshot,
+            );
             let met = slides
                 .iter()
                 .map(|slide| matches!(slide, Slide::Dug { room, .. } if room.meeting.is_some()));
@@ -1590,20 +1682,15 @@ mod tests {
     }
 
     #[test]
-    fn the_day_a_place_opens_is_clear() {
+    fn a_game_with_great_news_is_clear() {
         let library = library();
         let snapshot = example(&library);
         let show = owned(&["project", "project"]);
-        let skies = |busy: &[usize]| {
+        let skies = |is_clear| {
             let all = (0..30).flat_map(|turn| {
                 let mut slides = slides(&show, turn, &library, &snapshot);
-                surprise(
-                    &mut slides,
-                    &busy.iter().copied().collect(),
-                    turn,
-                    &library,
-                    &snapshot,
-                );
+                let busy = BTreeSet::new();
+                surprise(&mut slides, &busy, is_clear, turn, &library, &snapshot);
                 slides.into_iter().filter_map(|slide| match slide {
                     Slide::Place { weather, .. } => Some(weather),
                     _ => None,
@@ -1611,9 +1698,114 @@ mod tests {
             });
             all.filter(|&sky| sky != Weather::Clear).count()
         };
-        // Neither over that place nor over the other. A room with news has the weather it would have.
-        assert_eq!(skies(&[0]), 0);
-        assert!(skies(&[]) > 10 && skies(&[1]) == skies(&[]));
+        assert_eq!(skies(true), 0);
+        assert!(skies(false) > 10);
+        // At some turn there is weather, which a star leaves and a new floor does not.
+        let star = ("projects/octo-hero~1lantern/stars", serde_json::json!(1));
+        let floor = ("floor", serde_json::json!(39));
+        let show = owned(&["place", "room", "room"]);
+        let place = |news: &[(&str, serde_json::Value)], turn| {
+            let snapshot = with_news(&library, news);
+            play(&show, turn, &Config::default(), &library, &snapshot)
+                .unwrap()
+                .1
+                .swap_remove(0)
+        };
+        let turns = |news: &[(&str, serde_json::Value)]| {
+            (0..12)
+                .filter(|&turn| place(news, turn) != place(&[], turn))
+                .count()
+        };
+        assert_eq!(turns(&[star]), 0);
+        assert!(turns(&[floor]) > 2);
+    }
+
+    #[test]
+    fn the_first_picture_shows_what_is_new() {
+        let library = library();
+        let new = |key: &str, value| with_news(&library, &[(key, value)]);
+        let star = new("projects/octo-hero~1lantern/stars", serde_json::json!(340));
+        let floor = new("floor", serde_json::json!(39));
+        let door = new("new", serde_json::json!(["octo-hero/lantern"]));
+        let level = new("level", serde_json::json!(21));
+        let old = with_news(&library, &[]);
+        let game = |show: &[&str], snapshot| {
+            let config = Config::default();
+            let (_, screens, told) = play(&owned(show), 0, &config, &library, snapshot).unwrap();
+            (screens, told.news.len())
+        };
+        for (show, snapshot, has_landed) in [
+            // 342 stars, one of which has come down.
+            (&["room"][..], &star, Some(true)),
+            (&["room", "chart"], &star, Some(true)),
+            (&["room"], &floor, None),
+            (&["room", "chart"], &floor, None),
+            (&["place", "chart"], &door, None),
+            (&["party", "chart"], &level, None),
+            (&["party"], &level, None),
+        ] {
+            let ((screens, told), (_, none)) = (game(show, snapshot), game(show, &old));
+            assert_eq!((told, none), (1, 0), "{show:?}");
+            let first = &screens[0][0];
+            let digit = |x, c, inks: &[Ink]| {
+                inks.iter()
+                    .any(|&ink| first.get(x, 0) == cell(c, ink, Ink::BLACK))
+            };
+            match (show[0], has_landed) {
+                (_, Some(_)) => assert!(digit(14, '2', &[Ink::GOLD, Ink::WHITE])),
+                ("room", _) => assert!(says(first, 4, 13, "Floor 40", Ink::GOLD)),
+                ("party", _) => assert!(digit(3, '3', &[Ink::CREAM])),
+                // Its door has gone.
+                _ => {
+                    let slide = place(0, "arena");
+                    let clear = draw(&slide, &[], 0, &Config::default(), &library, &old);
+                    assert!(*first == clear.unwrap().frames[place::STILL]);
+                }
+            }
+            // Nothing is lost: what comes before is at the end of the loop.
+            assert_eq!(
+                screens.len(),
+                show.len() + 1 - usize::from(show == ["room"] && has_landed.is_some())
+            );
+        }
+    }
+
+    #[test]
+    fn a_party_of_one_has_time_for_two_pieces_of_news() {
+        let library = library();
+        let mut snapshot = with_news(
+            &library,
+            &[
+                ("agents/claude/level", serde_json::json!(12)),
+                ("agents/claude/hearts", serde_json::json!(3)),
+            ],
+        );
+        snapshot.agents.truncate(1);
+        for show in [&["party"][..], &["party", "chart"]] {
+            let (_, screens, told) =
+                play(&owned(show), 0, &Config::default(), &library, &snapshot).unwrap();
+            assert_eq!(told.news.len(), 2);
+            // From the first one, at the end of the loop, to the second, two hearts more in one go.
+            let early = &screens[screens.len() - 1];
+            let party = [&early[..], &screens[0][..]].concat();
+            assert_eq!(party.len(), 36, "{show:?}");
+            let hearts = |c| {
+                let inks = [Ink::WINE, Ink::WHITE, Ink::GOLD];
+                let is = |grid: &&Grid| {
+                    inks.iter()
+                        .any(|&ink| grid.get(10, 4) == cell(c, ink, Ink::BLACK))
+                };
+                party[..34].iter().filter(is).count()
+            };
+            assert_eq!(
+                (hearts('3'), hearts('4'), hearts('5')),
+                (20, 0, 14),
+                "{show:?}"
+            );
+            // The pull requests are those there are, all the time.
+            let count = |grid: &Grid| says(grid, 6, 5, "200", Ink::CREAM);
+            assert!(party[..34].iter().all(count), "{show:?}");
+        }
     }
 
     #[test]
@@ -1627,7 +1819,10 @@ mod tests {
         let (_, news, told) = played(&snapshot);
         assert_eq!(told.news.len(), 1);
         let (_, plain, _) = played(&with_news(&library, &[]));
-        let changed = (0..news[0].len()).filter(|&t| news[0][t] != plain[0][t]);
+        // The first picture is that with all the news, and what comes before is at the end.
+        assert_eq!((news[0].len(), news[1].len()), (108 - 56, 56));
+        let news = [&news[1][..], &news[0][..]].concat();
+        let changed = (0..news.len()).filter(|&t| news[t] != plain[0][t]);
         let changed: Vec<usize> = changed.collect();
         assert_eq!((changed[0], changed[changed.len() - 1]), (36, 71));
         // Nor is it told where a list of nobody leaves the party with others.
@@ -1829,7 +2024,7 @@ mod tests {
         /// The usual game with the heaviest of all that chance may bring, and the largest foe burst by a
         /// whole year of streak.
         #[test]
-        #[ignore = "encodes four games, best in release"]
+        #[ignore = "encodes seven games, best in release"]
         fn the_heaviest_games_are_light() {
             let config = Config::default();
             let library = Library::load(None).unwrap();
@@ -1842,7 +2037,20 @@ mod tests {
             (come.streak, come.floor) = (365, 41);
             snapshot.progress = Some(come);
             let show = &config.pictures[0].show;
-            for sky in SKIES.into_iter().chain([Weather::Clear]) {
+            // The record is on the last day, whose blow may be of gold.
+            snapshot.days[last + 6].count = 31;
+            // The great ones have a clear sky. The snapshot is on the first floor of a zone.
+            let floor = || News::Floor { from: 40 };
+            let clear = [
+                [News::Project(0), floor()],
+                [News::BestDay, floor()],
+                [News::BestDay, News::Project(0)],
+            ];
+            let skies = SKIES.map(|sky| (sky, [News::Issue(0), News::Star(0)]));
+            let games = skies
+                .into_iter()
+                .chain(clear.map(|two| (Weather::Clear, two)));
+            for (sky, two) in games {
                 let mut slides = slides(show, 1, &library, &snapshot);
                 let mut places = ["arena", "ruins"].into_iter();
                 for slide in &mut slides {
@@ -1859,24 +2067,24 @@ mod tests {
                     .iter()
                     .rposition(|slide| matches!(slide, Slide::Dug { .. }));
                 slides[room.unwrap()] = meeting(Encounter::Secret);
-                // The heaviest two pieces of news: a door opens under a clear sky. The snapshot is on the first
-                // floor of a zone.
                 let mut slides = bare(&slides);
-                let place = slides
-                    .iter()
-                    .position(|(slide, _)| matches!(slide, Slide::Place { .. }));
-                let place = place.unwrap();
-                slides[place + 1].1.push(News::Floor { from: 40 });
-                match sky {
-                    Weather::Clear => slides[place].1.push(News::Project(0)),
-                    _ => {
-                        let (_, project) = room_in(&slides[place + 1].0, &library).unwrap();
-                        slides[place + 1].1.push(News::Issue(project));
-                    }
+                for one in &two {
+                    let nth = slides.iter().position(|(slide, _)| match one {
+                        News::Project(_) => matches!(slide, Slide::Place { .. }),
+                        News::BestDay => matches!(slide, Slide::Fight(_)),
+                        _ => room_in(slide, &library).is_some(),
+                    });
+                    let (slide, news) = &mut slides[nth.unwrap()];
+                    // The first room is of whichever project has this turn.
+                    news.push(match (one, room_in(slide, &library)) {
+                        (News::Issue(_), Some((_, project))) => News::Issue(project),
+                        (News::Star(_), Some((_, project))) => News::Star(project),
+                        _ => one.clone(),
+                    });
                 }
                 let played = || run(slides.clone(), 1, &config, &library, &snapshot).unwrap();
                 weigh_game_of(
-                    &format!("the usual game, {sky:?}"),
+                    &format!("the usual game, {sky:?}, {two:?}"),
                     1,
                     &snapshot,
                     &played,

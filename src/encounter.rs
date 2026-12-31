@@ -264,8 +264,7 @@ pub fn fits(room: &Room) -> Result<(), String> {
     let (wall, niche) = meeting.cells.split_first().ok_or("a secret is nowhere")?;
     for (x, y) in niche.iter().flat_map(around) {
         let is_inside = (1..=14).contains(&x) && (1..=14).contains(&y);
-        // The corner is of the minimap and of the floor below it.
-        if !is_inside || (x <= 4 && y <= 4) || !is_closed(x, y) || covered.contains(&(x, y)) {
+        if !is_inside || is_corner(x, y) || !is_closed(x, y) || covered.contains(&(x, y)) {
             return Err(format!("no rock around the secret at {x}, {y}"));
         }
     }
@@ -398,6 +397,11 @@ fn open(map: &Map, cells: &[Cell]) -> Map {
     opened
 }
 
+/// Whether a cell is of the minimap, with its edge, or of the floor below it.
+pub fn is_corner(x: i32, y: i32) -> bool {
+    x <= 4 && y <= 4
+}
+
 /// The column where some words may begin in a row, as near to the middle as can be: only over rock, where the file
 /// of the room puts nothing.
 pub fn words(room: &Room, opened: Option<&Map>, words: &str, row: i32) -> Option<i32> {
@@ -405,7 +409,8 @@ pub fn words(room: &Room, opened: Option<&Map>, words: &str, row: i32) -> Option
     let is_rock = |x: i32| {
         let maps = [Some(&room.place.map), opened];
         let is_rock = |map: &Map| map.at(x, row) == Letter::Rock;
-        maps.into_iter().flatten().all(is_rock) && !covered.contains(&(x, row))
+        let is_free = !is_corner(x, row) && !covered.contains(&(x, row));
+        is_free && maps.into_iter().flatten().all(is_rock)
     };
     let long = letters(words).count() as i32;
     let fits = |&left: &i32| (left..left + long).all(is_rock);

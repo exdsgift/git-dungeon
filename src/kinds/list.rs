@@ -48,7 +48,7 @@ pub fn draw(list: &List, scope: &Scope, items: &Items) -> Option<Scene> {
 }
 
 /// How many moments what has just changed gleams.
-const GLEAM: usize = 12;
+pub const GLEAM: usize = 12;
 
 /// A piece of news in a list: from which moment it shows, and the item it is about, by its position.
 pub struct Rise<'a> {
@@ -645,7 +645,9 @@ mod tests {
         ];
         let stage = |past: usize| {
             let before = crate::news::undone(&now, &news[past..]);
-            let items = Items::Agents(choose("auto", &before.agents).unwrap());
+            let mut pals = choose("auto", &before.agents).unwrap();
+            pals[1].hearts -= u8::from(past < 2);
+            let items = Items::Agents(pals);
             draw(&list, &profile(&before), &items).unwrap().frames
         };
         let stages = [0, 1, 2].map(stage);

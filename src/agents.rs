@@ -309,12 +309,6 @@ pub fn hearts(merged: u32) -> u8 {
     HEARTS.iter().filter(|&&needed| merged >= needed).count() as u8
 }
 
-/// The most pull requests that a heart less than these stands for.
-pub fn a_heart_less(merged: u32) -> u32 {
-    let reached = HEARTS.iter().rfind(|&&needed| merged >= needed);
-    reached.map_or(merged, |needed| needed - 1)
-}
-
 /// The agents a comma-separated list asks for, in its order and each once, as `usage` knows them.
 /// `AUTO` in the list stands for the agents found in the pull requests, the most frequent first.
 pub fn choose(list: &str, usage: &[Usage]) -> Result<Vec<Pal>, String> {

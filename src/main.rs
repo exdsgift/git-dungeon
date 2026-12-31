@@ -186,7 +186,10 @@ fn run(options: &Options, read: Reader) -> Result<String, Box<dyn Error>> {
                     // When nobody knows which ones there were, none passes for new.
                     if is_known {
                         let is_old = |name: &String| {
-                            let is_settled = places.contains_key(name) && !unsure.contains(name);
+                            // One with an empty place is known by its name alone.
+                            let is_settled =
+                                places.get(name).is_some_and(|place| !place.is_empty());
+                            let is_settled = is_settled && !unsure.contains(name);
                             let is_moved = changes.moved.iter().any(|(_, now)| now == name);
                             is_settled || is_moved || changes.unsure.contains(name)
                         };
@@ -946,6 +949,10 @@ mod tests {
         others.remove("octo-hero/lantern").unwrap();
         // Also one that the configuration names.
         assert_eq!(new(json!(others)), json!(["octo-hero/lantern"]));
+        // One known by its name alone, as it was one too many to be shown.
+        let mut waiting = all.clone();
+        waiting.insert("octo-hero/lantern".to_owned(), String::new());
+        assert_eq!(new(json!(waiting)), json!(["octo-hero/lantern"]));
         assert_eq!(new(json!("many")), json!([]));
         fs::remove_dir_all(&out).unwrap();
     }

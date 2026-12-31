@@ -26,7 +26,7 @@ All notable changes to git-dungeon are recorded here, following
   the same, and no two games running have the same one. In a room of yours it comes only
   where there is space for it, and moves nothing.
 - Weather over the places: half of the games are clear, the others have rain, snow, fog or
-  night, one for the whole game. Snow is likelier from December to February, by the date of
+  night, one for the whole game. A game with a new place, a new floor or a best day is clear. Snow is likelier from December to February, by the date of
   the reading. `--screen`, and the names `places/NAME` and `rooms/NAME`, always show the
   plain place and room.
 - What is new since the last game happens in this one, two things at most: a star falls by the

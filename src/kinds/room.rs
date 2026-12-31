@@ -4,7 +4,7 @@ use super::{Hero, Scene, encounter};
 use crate::data::Repo;
 use crate::encounter::{self as meetings, Encounter};
 use crate::grid::{Grid, SIDE};
-use crate::paint;
+use crate::paint::{self, Zone};
 use crate::palette::Ink;
 use crate::screen::{Letter, Map, Place, Room};
 use crate::slots::{Pal, Scope};
@@ -21,10 +21,11 @@ const LANDS: usize = 4;
 const FALL: usize = 2;
 
 /// How many moments after they stop they strike the skull of a closed issue, how many the blow flies at
-/// most, and how many the skull still takes to vanish.
+/// most, how many the skull is still there and how many its dust.
 const STRIKES: usize = 5;
 const FLIES: usize = 5;
-const FADES: usize = 10;
+const STANDS: usize = 8;
+const DUST: usize = 2;
 
 /// What is said of it, the longest that has room.
 const CLOSED: [&str; 2] = ["Issue closed", "Closed!"];
@@ -70,10 +71,25 @@ pub fn alone(room: &Room, visit: &Visit, mut scene: Scene) -> Scene {
     for (t, share) in [(0, 0.65), (1, 0.3), (last, 0.5)] {
         paint::dark(&mut scene.frames[t], room.place.seed, share);
     }
-    // Whoever turns animations off sees the first picture only: not the dark, but the open chest.
-    let bites = if is_mimic(room) { encounter::BITES } else { 0 };
-    scene.frames.rotate_left(visit.stop * 2 + OPENS + bites);
+    scene.frames.rotate_left(still(room, visit));
     scene
+}
+
+/// The moment for whoever turns animations off, who sees only the first picture of a loop: not the dark, but
+/// the open chest, and what is new has happened.
+pub fn still(room: &Room, visit: &Visit) -> usize {
+    let bites = if is_mimic(room) { encounter::BITES } else { 0 };
+    let lands = visit.falls.map_or(0, |_| LANDS);
+    let hits = if visit.beats { STRIKES + FLIES } else { 0 };
+    visit.stop * 2 + (OPENS + bites).max(lands).max(hits)
+}
+
+/// The ink of the hero where the ground is of some zones. Agents never have the colour of the ground, but one
+/// may choose it for the hero, who then is khaki.
+pub fn hero_ink<'a>(hero: &Hero, zones: impl IntoIterator<Item = &'a Zone>) -> Ink {
+    let mut soils = zones.into_iter().map(|zone| zone.soil.unwrap_or(Ink::NAVY));
+    let is_hidden = soils.any(|soil| soil == hero.ink);
+    if is_hidden { Ink::KHAKI } else { hero.ink }
 }
 
 fn is_mimic(room: &Room) -> bool {
@@ -136,7 +152,7 @@ fn moment(room: &Room, visit: &Visit, scope: &Scope, pals: &[Pal], hero: &Hero, 
         let chest = if is_open { '⊔' } else { '⧇' };
         grid.put(left, top, chest, Ink::GOLD, Ink::BLACK);
     }
-    if is_open && !bites && is_here && visit.star && !visit.falls {
+    if is_open && !bites && is_here && visit.star && visit.falls.is_none() {
         let ink = if t % 2 == 0 { Ink::GOLD } else { Ink::CREAM };
         grid.put(left, top - 1, '★', ink, Ink::BLACK);
     }
@@ -144,8 +160,12 @@ fn moment(room: &Room, visit: &Visit, scope: &Scope, pals: &[Pal], hero: &Hero, 
     let spots: Vec<(i32, i32)> = skulls.iter().map(|&(spot, _)| spot).collect();
     let beaten = beaten(visit, &spots);
     let blow = beaten.and_then(|(_, flies)| Some((t.checked_sub(stops + STRIKES)?, flies)));
+    // Where the open issues fill every spot, another takes its place at once.
+    let issues = scope.repo.map_or(0, |repo| repo.issues as usize);
+    let is_full = issues >= map.spots(Letter::Foe).len();
     if let Some((since, flies)) = blow
         && since >= flies
+        && !(is_full && since >= flies + STANDS)
     {
         skulls.retain(|&(spot, _)| Some(spot) != beaten.map(|(spot, _)| spot));
     }
@@ -153,10 +173,7 @@ fn moment(room: &Room, visit: &Visit, scope: &Scope, pals: &[Pal], hero: &Hero, 
         let step = t / 12 % 2 == i % 2 && (t + i * 4) / 5 % 2 == 0;
         paint::creature(&mut grid, x, y, skull, Ink::PINK, step);
     }
-    // Agents never have the colour of the ground, but one may choose it for the hero.
-    let is_hidden = hero.ink == zone.soil.unwrap_or(Ink::NAVY);
-    let ink = if is_hidden { Ink::KHAKI } else { hero.ink };
-    let mut party = vec![(hero.glyph, ink)];
+    let mut party = vec![(hero.glyph, hero_ink(hero, [zone]))];
     party.extend(pals.iter().take(2).map(|pal| (pal.glyph, pal.ink)));
     if let Some(meeting) = meeting {
         let walk = (reached, party.len());
@@ -173,20 +190,26 @@ fn moment(room: &Room, visit: &Visit, scope: &Scope, pals: &[Pal], hero: &Hero, 
         }
     }
     if let (Some((spot, _)), Some((since, flies))) = (beaten, blow) {
-        beat(&mut grid, visit.way[visit.stop], spot, since, flies);
+        let lasts = STANDS + if is_full { 0 } else { DUST };
+        if since < flies + lasts {
+            beat(&mut grid, visit.way[visit.stop], spot, since, flies);
+        }
     }
     let landed = t.checked_sub(stops + LANDS);
-    if visit.falls {
+    if visit.falls.is_some() {
         star(&mut grid, landing(room, visit, &spots), t, stops + LANDS);
     }
     // The star counts as soon as it has landed.
-    let one_less = scope.repo.map(|repo| Repo {
-        stars: repo.stars - u32::from(visit.falls && landed.is_none()),
+    let earlier = scope.repo.map(|repo| Repo {
+        stars: visit
+            .falls
+            .filter(|_| landed.is_none())
+            .unwrap_or(repo.stars),
         ..repo.clone()
     });
-    let repo = one_less.as_ref();
+    let repo = earlier.as_ref();
     super::common(&mut grid, &place.common, &Scope { repo, ..*scope }, t);
-    if visit.falls && landed.is_some_and(|since| since < 8 && since / 2 % 2 == 0) {
+    if visit.falls.is_some() && landed.is_some_and(|since| since < 8 && since / 2 % 2 == 0) {
         for x in SIDE / 2..SIDE {
             grid.dye(x, 0, |ink| if ink == Ink::GOLD { Ink::WHITE } else { ink });
         }
@@ -203,18 +226,16 @@ fn closed(room: &Room) -> Option<(i32, i32, &'static str)> {
     let mut places = CLOSED.into_iter().flat_map(rows);
     places.find_map(|(words, y)| {
         let x = meetings::words(room, None, words, y)?;
-        // The corner is of the minimap and of the floor below it.
-        (x > DEPTH.0 + 2 || y > DEPTH.1).then_some((x, y, words))
+        Some((x, y, words))
     })
 }
 
-/// The skull that the party beats, the nearest to where it stands by the chest, and how many moments the
-/// blow flies there.
+/// The skull that the party beats, the one more than there are open issues, and how many moments the blow flies
+/// there from where the party stands by the chest.
 fn beaten(visit: &Visit, spots: &[(i32, i32)]) -> Option<((i32, i32), usize)> {
     let (x, y) = visit.way[visit.stop];
     let far = |&(to_x, to_y): &(i32, i32)| (to_x - x).abs().max((to_y - y).abs());
-    let spots = spots.iter().filter(|_| visit.beats);
-    let spot = spots.min_by_key(|spot| far(spot))?;
+    let spot = spots.last().filter(|_| visit.beats)?;
     Some((*spot, (far(spot) as usize).min(FLIES)))
 }
 
@@ -230,7 +251,7 @@ fn beat(grid: &mut Grid, from: (i32, i32), (x, y): (i32, i32), since: usize, fli
         ..2 => {
             paint::creature(grid, x, y, '✕', Ink::WHITE, false);
         }
-        2..8 => {
+        2..STANDS => {
             let ink = if since / 2 % 2 == 0 {
                 Ink::STONE
             } else {
@@ -238,8 +259,7 @@ fn beat(grid: &mut Grid, from: (i32, i32), (x, y): (i32, i32), since: usize, fli
             };
             paint::creature(grid, x, y, '☠', ink, true);
         }
-        8..FADES => grid.put(x, y, '∘', Ink::KHAKI, Ink::BLACK),
-        _ => return,
+        _ => grid.put(x, y, '∘', Ink::KHAKI, Ink::BLACK),
     }
     // As a blow in a fight.
     grid.say(x, y - 1, "-1", Ink::GOLD, Ink::BLACK);
@@ -263,8 +283,7 @@ fn landing(room: &Room, visit: &Visit, spots: &[(i32, i32)]) -> (i32, i32) {
 fn star(grid: &mut Grid, (x, y): (i32, i32), t: usize, lands: usize) {
     let up = (lands.saturating_sub(t)).div_ceil(FALL) as i32;
     let mut put = |x: i32, y: i32, glyph, ink| {
-        // The corner is of the minimap and of the floor below it.
-        if (1..SIDE - 1).contains(&y) && (x > DEPTH.0 + 2 || y > DEPTH.1) {
+        if (1..SIDE - 1).contains(&y) && !meetings::is_corner(x, y) {
             grid.put(x, y, glyph, ink, Ink::BLACK);
         }
     };
@@ -772,7 +791,7 @@ mod tests {
         let mut on_the_chest = 0;
         for room in many() {
             let mut visit = visit(&room, 342);
-            visit.falls = true;
+            visit.falls = Some(340);
             let scene = draw(
                 &room,
                 &visit,
@@ -797,9 +816,29 @@ mod tests {
                 let inks = [Ink::GOLD, Ink::WHITE].map(|ink| cell(c, ink, Ink::BLACK));
                 inks.contains(&scene.frames[t].get(14, 0))
             };
-            assert!(digit(lands - 1, '1') && digit(lands, '2'));
+            assert!(digit(lands - 1, '0') && digit(lands, '2'));
         }
         assert!(on_the_chest < 10, "{on_the_chest}");
+    }
+
+    #[test]
+    fn nothing_new_covers_the_small_map() {
+        let snapshot = Snapshot::example();
+        let repo = repo("atlas", 342, 2);
+        for room in many() {
+            let mut visit = visit(&room, 342);
+            let scope = scope(&snapshot, &repo);
+            let drawn = |visit: &Visit| draw(&room, visit, &scope, &pals(2), &HERO, 0, 6).frames;
+            let bare = drawn(&visit);
+            (visit.falls, visit.beats) = (Some(341), true);
+            for (now, bare) in drawn(&visit).iter().zip(&bare) {
+                let corner = (1..=4).flat_map(|x| (1..=4).map(move |y| (x, y)));
+                // Below the small map a room may have its own things, which the news do not touch.
+                for (x, y) in corner {
+                    assert_eq!(now.get(x, y), bare.get(x, y), "{x}, {y}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -830,8 +869,13 @@ mod tests {
                 };
                 let shown = spots.len().min(issues as usize + 1);
                 assert_eq!(skulls(2), shown);
-                let gone = visit.stop * 2 + STRIKES + FLIES + FADES;
-                assert_eq!(skulls(gone.min(scene.frames.len() - 1)), shown - 1);
+                let hit = visit.stop * 2 + STRIKES + FLIES;
+                assert_eq!(skulls(hit), shown - 1);
+                // The open issues still fill a room that is full, and the first skull is never beaten for another.
+                assert_eq!(skulls(hit + STANDS), spots.len().min(issues as usize));
+                let first = cell('🕱', Ink::PINK, Ink::BLACK);
+                let (x, y) = spots[0];
+                assert_eq!(scene.frames[hit].get(x, y) == first, shown > 1);
             }
             said += usize::from(closed(&room).is_some());
         }

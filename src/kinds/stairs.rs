@@ -1,5 +1,6 @@
 //! A new floor: the party comes down the stairs to it, and in a new zone the rock takes its colours.
 
+use super::room::hero_ink;
 use super::{Hero, Scene};
 use crate::grid::{Grid, SIDE, letters};
 use crate::paint;
@@ -10,6 +11,9 @@ use crate::slots::{Pal, Scope};
 /// How many moments a step takes, and how many the party stays at the foot of the stairs.
 const STEP: usize = 4;
 const REST: usize = 12;
+
+/// The moment when all that is new is there, for whoever turns animations off.
+pub const STILL: usize = STEP * STEPS as usize + 4;
 
 /// How many moments the number gleams once it has changed.
 const GLEAM: usize = 10;
@@ -68,7 +72,8 @@ pub fn draw(from: u32, scope: &Scope, pals: &[Pal], hero: &Hero) -> Scene {
                 Ink::BLACK,
             );
         }
-        let mut party = vec![(hero.glyph, hero.ink)];
+        let ink = hero_ink(hero, [paint::zone(from), paint::zone(to)]);
+        let mut party = vec![(hero.glyph, ink)];
         party.extend(pals.iter().take(2).map(|pal| (pal.glyph, pal.ink)));
         for (behind, (glyph, ink)) in party.into_iter().enumerate().rev() {
             let behind = behind as i32;
@@ -113,10 +118,14 @@ mod tests {
             check(&scene, &[]);
             let (first, last) = (&scene.frames[0], scene.frames.last().unwrap());
             assert_eq!(scene.frames.len(), 40);
-            for (grid, floor) in [(first, from), (last, to)] {
+            for (grid, floor) in [(first, from), (last, to), (&scene.frames[STILL], to)] {
                 let words = format!("Floor {floor}");
                 let left = (16 - words.len() as i32) / 2;
-                assert!(says(grid, left, 13, &words, Ink::CREAM), "{floor}");
+                let inks = [Ink::CREAM, Ink::GOLD];
+                assert!(
+                    inks.iter().any(|&ink| says(grid, left, 13, &words, ink)),
+                    "{floor}"
+                );
                 let corners = [(1, 1), (14, 1), (1, 14), (14, 14)];
                 let zone = paint::zone(floor);
                 assert!(corners.iter().all(|&(x, y)| is_rock(grid, x, y, zone)));
@@ -145,6 +154,22 @@ mod tests {
             for y in FIRST.1 + step..=FIRST.1 + step + 1 {
                 assert_eq!(map.at(FIRST.0 + step, y), Letter::Ground, "{step}, {y}");
             }
+        }
+    }
+
+    #[test]
+    fn a_hero_with_the_colour_of_either_ground_is_khaki() {
+        // Floor 11 is on teal ground, and floor 10 on navy.
+        let (snapshot, repo) = (on_floor(11), repo("atlas", 3, 0));
+        for (ink, expected) in [
+            (Ink::NAVY, Ink::KHAKI),
+            (Ink::TEAL, Ink::KHAKI),
+            (Ink::GREEN, Ink::GREEN),
+        ] {
+            let hero = Hero { ink, ..HERO };
+            let scene = draw(10, &scope(&snapshot, &repo), &[], &hero);
+            let shown = scene.frames[0].get(FIRST.0, FIRST.1).unwrap();
+            assert_eq!(shown.ink, expected);
         }
     }
 }

@@ -117,7 +117,9 @@ Cline leaves no signature, and Kilo Code and Windsurf only sign reviews, so name
 If `dungeon.toml` names a place for it under `[places]`, it has that one. Otherwise it gets the place that
 the fewest of your projects have, and keeps it as long as it is one of the six. What each one has is written
 under `places` in `dungeon.json`, beside the picture on the `dungeon` branch: if you delete the branch, the places
-are given out again. A project that you rename on GitHub keeps its place too.
+are given out again. A project that you rename on GitHub keeps its place too, as long as GitHub
+still answers to the old name: not if another repository has taken that name before the next run, nor if the project
+had already been forgotten, as below.
 
 One that leaves the six finds its place again if it comes back while you still have commits to it in the last 90
 days, or if `projects` names it. Any other is forgotten at the next reading: that file is public, and the project may
@@ -148,7 +150,8 @@ where nothing else is.
 
 **Weather.** Half of the games are clear. In the others there is rain, snow, fog or night over the places, the same
 for the whole game. Snow is likelier from December to February. Where there is
-[something new](#what-is-new-since-the-last-game) a room has no encounter, and the day a new place opens is clear.
+[something new](#what-is-new-since-the-last-game) a room has no encounter, and a game with a new
+place, a new floor or a best day is clear.
 
 Whatever you ask for by the name of its file, as `places/tower` or `rooms/tower`, is plain, without weather,
 encounter or news. So is all that `--screen` shows, `place` and `room` too: whoever draws a place sees what they drew.
@@ -202,7 +205,8 @@ What happened to you since the last game happens in this one:
 | An issue was closed                                 | The party beats a skull, which vanishes                                     | The project's room |
 | A project got a star                                | It falls beside the chest, and counts                                       | The project's room |
 
-A game shows two of them at most, the first in this order, and only those that have their screen in it. What is about
+A game shows two of them at most, the first in this order, and only those that have their screen in it: a party of
+your own that does not write a level, or the hearts, tells nothing of them. What is about
 a project or an agent waits for a game with that screen; the rest is lost. Another game in the same day has the same
 news. There are none in the first game, in one played while GitHub cannot be read, and in what you ask for by name:
 `--screen`, `places/NAME` and `rooms/NAME`. In a week of rest nobody strikes, so no blow is of gold.
