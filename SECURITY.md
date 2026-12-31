@@ -21,15 +21,16 @@ release with credit to you unless you ask otherwise.
 requests, through the GitHub CLI and the token the caller supplies, and keeps
 nothing of the private repositories. From the disk it reads `dungeon.toml`, the
 folder `dungeon`, or the ones named in their place, and the `dungeon.json` of an
-earlier run. It writes only inside the folder the caller names, and without a login
-it reads nothing from the network. The Action runs inside the calling workflow with
-that workflow's permissions and pushes nothing. It changes one thing at GitHub: if
-it may, it keeps the workflow it runs in turned on, unless you turned it off by
-hand. The example workflow does push: it replaces the branch `dungeon` of the
-repository it runs in, only if an earlier run made it, and touches no other. A
-report that shows any of them reading, writing, or sending anything beyond that is
-in scope, and so is a pull request, a project or a screen file whose text makes them
-misbehave.
+earlier run. When GitHub cannot be read it draws the profile in that file, which may
+show what you have hidden since. It writes only inside the folder the caller names,
+and without a login it reads nothing from the network. The Action runs inside the
+calling workflow with that workflow's permissions and pushes nothing. It changes one
+thing at GitHub: if it may, it keeps the workflow it runs in turned on, unless you
+turned it off by hand. The example workflow does push: it replaces the branch
+`dungeon` of the repository it runs in, only if an earlier run made it, and touches
+no other. A report that shows any of them reading, writing, or sending anything beyond
+that is in scope, and so is a pull request, a project or a screen file whose text
+makes them misbehave.
 
 Whatever token a workflow passes the Action, the Action's process holds it, so
 the token bounds what a compromised release could do. The default, the

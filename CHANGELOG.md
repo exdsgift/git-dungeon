@@ -22,12 +22,38 @@ All notable changes to git-dungeon are recorded here, following
   days again.
 - The example workflow gives up after 30 minutes, not after GitHub's six hours. In a
   copy, add `timeout-minutes: 30` below `runs-on:`.
+- The Action has an output, `old`: whether GitHub could not be read for more than 7
+  days. The example workflow fails on it, after it has published the picture, so that
+  GitHub writes to you. A copy made before only warns. To have it fail too, add
+  `id: game` below `- uses: exdsgift/git-dungeon@v0`, in line with `uses`, and this as
+  the last step:
+
+  ```yaml
+  - name: Tell when the profile is too old
+    shell: bash
+    env:
+      OLD: ${{ steps.game.outputs.old }}
+    run: |
+      if [ "$OLD" = true ]; then
+        echo "::error title=git-dungeon has not read your profile for more than 7 days::The picture is a new game with the old profile. The warning of this run says why"
+        exit 1
+      fi
+  ```
 
 ### Changed
 
 - A passing trouble at GitHub or on the network no longer costs the day's picture: a
   question that fails is asked up to three times, and so is the download of the
   release. A wrong name, a refused token and a rate limit are still told at once.
+- When GitHub cannot be read all the same, the next game is played with the profile as it
+  was last read, from the `dungeon.json` in the output folder, and a warning says so. A
+  login that does not exist and a mistake in your files are still errors, and so is a
+  first run without GitHub.
+- A project named in `projects` that is deleted or made private no longer stops the game:
+  it is left out with a warning, if an earlier game showed it. One that no game has shown
+  is still an error, as it is probably a typing mistake.
+- In the library, `collect` also takes the places of the projects known, and also returns
+  the names of those that are gone.
 
 ## [0.1.0] - 2026-12-30
 
