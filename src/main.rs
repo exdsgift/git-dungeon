@@ -164,12 +164,17 @@ fn run(options: &Options, read: Reader) -> Result<String, Box<dyn Error>> {
     let (mut notes, mut is_new) = (Vec::new(), true);
     let mut snapshot = match &options.source {
         Source::Login(login) => {
-            let places = kept_places(&options.out).unwrap_or_else(|problem| {
+            let mut places = kept_places(&options.out).unwrap_or_else(|problem| {
                 eprintln!("{problem}; the projects get new places");
                 BTreeMap::new()
             });
             match read(login, &config.projects, &places) {
                 Ok((mut snapshot, gone)) => {
+                    // What the configuration names was found, now or before: also an old name that
+                    // GitHub redirects, and a project after the last one shown.
+                    for name in config.projects.iter().filter(|name| name.contains('/')) {
+                        places.entry(name.clone()).or_default();
+                    }
                     snapshot.places = places;
                     notes.extend(gone.iter().map(|name| left_out(name)));
                     snapshot
@@ -233,15 +238,32 @@ fn last_read(
     if let CollectError::AccountNotFound(_) | CollectError::ProjectNotFound(_) = error {
         return Err(error);
     }
-    let last = read_json::<Snapshot>(&out.join(DATA_FILE)).ok();
-    let last = last.filter(|last| last.login.eq_ignore_ascii_case(login));
-    match last.and_then(|last| Some((last.age()?, last))) {
-        Some((age, last)) => {
+    let path = out.join(DATA_FILE);
+    if !path.exists() {
+        return Err(error);
+    }
+    match playable(&path, login) {
+        Ok((last, age)) => {
             let note = not_read(&error, &last.collected, age);
             Ok((last, note))
         }
-        None => Err(error),
+        Err(problem) => {
+            eprintln!("{problem}; it cannot be played instead");
+            Err(error)
+        }
     }
+}
+
+/// The snapshot in a file and its age in days, if it is of `login`, or else why it cannot be played.
+fn playable(path: &Path, login: &str) -> Result<(Snapshot, i64), String> {
+    let last = read_json::<Snapshot>(path)?;
+    let path = path.display();
+    if !last.login.eq_ignore_ascii_case(login) {
+        return Err(format!("{path}: it is of {:?}, not of {login}", last.login));
+    }
+    let age = last.age();
+    let age = age.ok_or_else(|| format!("{path}: collected, {:?}, is no date", last.collected))?;
+    Ok((last, age))
 }
 
 /// Says that the game is of a profile read `age` days ago.
@@ -561,6 +583,24 @@ mod tests {
         let title = options("someone --screen title", &out);
         let gone: Reader = |login, _, _| Err(CollectError::AccountNotFound(login.to_owned()));
         let typing: Reader = |_, _, _| Err(CollectError::ProjectNotFound("a/b".to_owned()));
+        for (last, why) in [
+            ("{ \"login\": ".to_owned(), "it is no snapshot"),
+            (
+                someone(json!({ "login": "another" })),
+                "it is of \"another\", not of someone",
+            ),
+            (someone(json!({ "days": "many" })), "it is no snapshot"),
+            (
+                someone(json!({ "collected": "lately" })),
+                "collected, \"lately\", is no date",
+            ),
+        ] {
+            write(&out, "wrong.json", last);
+            let path = out.join("wrong.json");
+            let problem = playable(&path, "someone").unwrap_err();
+            let start = format!("{}: {why}", path.display());
+            assert!(problem.starts_with(&start), "{problem}");
+        }
         for (last, read, cause) in [
             (None, down as Reader, "HTTP 502"),
             (Some("{ \"login\": ".to_owned()), down, "HTTP 502"),
@@ -606,6 +646,27 @@ mod tests {
             let said = "> [!WARNING]\n> a/ghost is no longer a public project on GitHub";
             assert!(report.starts_with(said), "{report}");
         }
+        fs::remove_dir_all(&out).unwrap();
+    }
+
+    #[test]
+    fn a_project_is_remembered_by_the_name_the_configuration_has() {
+        let out = scratch("old-name");
+        // GitHub answers with another name, or the project is one too many to be shown.
+        write(&out, "my.toml", "projects = [\"a/old-name\", \"auto\"]");
+        let config = Some(out.join("my.toml"));
+        let options = Options {
+            config,
+            ..options("someone --screen title", &out)
+        };
+        run(&options, reader).unwrap();
+        assert_eq!(places(&out)["a/old-name"], "");
+        assert_eq!(places(&out).len(), 7);
+        let gone: Reader = |login, projects, known| {
+            assert!(known.contains_key("a/old-name"));
+            reader(login, projects, known)
+        };
+        run(&options, gone).unwrap();
         fs::remove_dir_all(&out).unwrap();
     }
 
