@@ -80,6 +80,7 @@ fn moment(list: &List, scope: &Scope, items: &Items, t: usize) -> Grid {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agents::choose;
     use crate::data::Snapshot;
     use crate::encode::encode;
     use crate::grid::Cell;
@@ -163,14 +164,13 @@ mod tests {
             let first = ["Claude", "Codex", "OpenCode"][page];
             let ink = [Ink::GOLD, Ink::ICE, Ink::WHITE][page];
             assert!(says(grid, 5, 3, first, ink), "{t}");
-            // The cursor and the lit box go with the active item; the cursor winks.
+            // The cursor goes with the active item, and winks.
             let row = 4 + 4 * (item % 3) as i32;
             let there = if t % 6 < 5 { vec![row] } else { vec![] };
             assert_eq!(cursors(grid), there, "{t}");
             for nth in 0..3 {
                 let y = 3 + 4 * nth;
                 let expected = match () {
-                    _ if y + 1 == row => cell('┌', Ink::KHAKI, Ink::BLACK),
                     _ if page == 2 && nth == 2 => NOTHING,
                     _ => cell('┌', Ink::ASH, Ink::BLACK),
                 };
@@ -187,12 +187,47 @@ mod tests {
     fn numbers_at_zero_take_their_own_ink() {
         let Scene { frames } = scene("party", &agents(4));
         let old = &frames[0];
-        assert!(says(old, 5, 4, "♡5", Ink::WINE));
+        assert!(says(old, 9, 4, "♡5", Ink::WINE));
         assert!(says(old, 5, 5, "†", Ink::GOLD));
         assert!(says(old, 6, 5, "296", Ink::CREAM));
         let new = &frames[36];
-        assert!(says(new, 5, 4, "♡0", Ink::DUSK));
+        assert!(says(new, 9, 4, "♡0", Ink::DUSK));
         assert!(says(new, 5, 5, "†0", Ink::ASH));
+    }
+
+    #[test]
+    fn the_party_shows_its_ranks_and_the_streak() {
+        let mut snapshot = Snapshot::example();
+        let party = |snapshot: &Snapshot| {
+            // At the levels 15, 8 and 2.
+            let pals = choose("claude, codex, gemini", &snapshot.agents).unwrap();
+            let items = Items::Agents(pals);
+            draw(&shipped("party"), &profile(snapshot), &items).unwrap()
+        };
+        let star = [Ink::GOLD, Ink::CREAM].map(|ink| cell('★', ink, Ink::BLACK));
+        let torch = |ink| cell('⟁', ink, Ink::BLACK);
+        let mut lit = Vec::new();
+        for (t, grid) in party(&snapshot).frames.iter().enumerate() {
+            // Whichever is active.
+            for (y, level, ink) in [
+                (3, "Ŀ15", Ink::GOLD),
+                (7, "Ŀ8", Ink::WOOD),
+                (11, "Ŀ2", Ink::ASH),
+            ] {
+                assert_eq!(grid.get(1, y), cell('┌', ink, Ink::BLACK), "{t}, {y}");
+                assert!(says(grid, 5, y + 1, level, Ink::CREAM), "{t}, {y}");
+                assert_eq!(star.contains(&grid.get(4, y)), y == 3, "{t}, {y}");
+            }
+            assert!(says(grid, 8, 0, "276", Ink::CREAM), "{t}");
+            lit.push(grid.get(7, 0));
+        }
+        assert!(lit.contains(&torch(Ink::GOLD)) && lit.contains(&torch(Ink::PINK)));
+
+        let mut come = snapshot.come();
+        come.streak = 0;
+        snapshot.progress = Some(come);
+        let Scene { frames } = party(&snapshot);
+        assert!(frames.iter().all(|grid| says(grid, 7, 0, "⟁0", Ink::ASH)));
     }
 
     #[test]
@@ -219,19 +254,19 @@ mod tests {
         looks(
             &frames[4],
             [
-                "┌Ŀ79────────1/3┐",
+                "┌Ŀ79───⟁276─1/3┐",
                 "│♦ octo-hero ♦♦│",
                 "│──────────────│",
                 "│┌─┐ Claude ▟🮏▙│",
-                "►│⌤│ ♡5    ▟▒▒🮌│",
+                "►│⌤│ Ŀ1  ♡5▟▒▒🮌│",
                 "│└─┘ †296  ▜🮎🮎▛│",
                 "│──────────────│",
                 "│┌─┐ Copilot▟🮏▙│",
-                "││🕱│ ♡4    ▟▒▒🮌│",
+                "││🕱│ Ŀ1  ♡4▟▒▒🮌│",
                 "│└─┘ †56   ▜🮎🮎▛│",
                 "│──────────────│",
                 "│┌─┐ Devin  ▟🮏▙│",
-                "││☠│ ♡1    ▟▒▒🮌│",
+                "││☠│ Ŀ1  ♡1▟▒▒🮌│",
                 "│└─┘ †1    ▜🮎🮎▛│",
                 "│              │",
                 "└──────────────┘",
@@ -241,15 +276,15 @@ mod tests {
         looks(
             &frames[78],
             [
-                "┌Ŀ79────────3/3┐",
+                "┌Ŀ79───⟁276─3/3┐",
                 "│♦ octo-hero ♦♦│",
                 "│──────────────│",
                 "│┌─┐ OpenCode🮏▙│",
-                "►│⊙│ ♡0    ▟▒▒🮌│",
+                "►│⊙│ Ŀ1  ♡0▟▒▒🮌│",
                 "│└─┘ †0    ▜🮎🮎▛│",
                 "│──────────────│",
                 "│┌─┐ Pi     ▟🮏▙│",
-                "││⊤│ ♡0    ▟▒▒🮌│",
+                "││⊤│ Ŀ1  ♡0▟▒▒🮌│",
                 "│└─┘ †0    ▜🮎🮎▛│",
                 "│──────────────│",
                 "│              │",
