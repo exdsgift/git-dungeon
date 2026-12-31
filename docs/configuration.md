@@ -194,9 +194,9 @@ program would hold a key to all that the token opens.
 - **It shows the old one.** GitHub keeps a picture for a few minutes after it changes.
 - **It stopped changing.** GitHub turns off the daily runs of a public repository after 60 days without
   activity, and does not say whether the pictures on the `dungeon` branch count as such. So at each run the
-  Action asks GitHub to keep the workflow on, which takes the line `actions: write` under `permissions:`. If
-  yours does not have it, copy the workflow again. GitHub does not say either whether this starts the 60 days
-  again, so it may not be enough: when the runs are off, the Actions tab says so, and has a button to turn them
-  on again.
+  Action asks GitHub to keep the workflow on, which takes a permission. If your workflow does not have the
+  line `actions: write` under `permissions:`, add it. GitHub does not say either whether this starts the 60
+  days again, so it may not be enough: when the runs are off, the Actions tab says so, and has a button to turn
+  them on again.
 - **Your agent cannot push the workflow.** The GitHub CLI needs leave to change workflows:
   `gh auth refresh -h github.com -s workflow`.

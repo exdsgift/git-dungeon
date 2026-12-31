@@ -24,11 +24,12 @@ folder `dungeon`, or the ones named in their place, and the `dungeon.json` of an
 earlier run. It writes only inside the folder the caller names, and without a login
 it reads nothing from the network. The Action runs inside the calling workflow with
 that workflow's permissions and pushes nothing. It changes one thing at GitHub: if
-it may, it turns on the workflow it runs in. The example workflow does push: it
-replaces the branch `dungeon` of the repository it runs in, only if an earlier run
-made it, and touches no other. A report that shows any of them reading, writing, or
-sending anything beyond that is in scope, and so is a pull request, a project or a
-screen file whose text makes them misbehave.
+it may, it keeps the workflow it runs in turned on, unless you turned it off by
+hand. The example workflow does push: it replaces the branch `dungeon` of the
+repository it runs in, only if an earlier run made it, and touches no other. A
+report that shows any of them reading, writing, or sending anything beyond that is
+in scope, and so is a pull request, a project or a screen file whose text makes them
+misbehave.
 
 Whatever token a workflow passes the Action, the Action's process holds it, so
 the token bounds what a compromised release could do. The default, the
@@ -36,6 +37,15 @@ workflow's built-in token, reaches only the calling repository, for one job,
 with the workflow's permissions. A personal access token would hand over
 everything it can reach, and with one GitHub may count private contributions that
 your profile hides, so keep the default.
+
+In the example workflow every step of the job may use that token, also the ones that
+do not need it. With `contents: write` it can change the repository's branches, tags
+and releases. With `actions: write` it can start, approve, cancel and delete the
+runs of its workflows, turn them on and off, and delete their logs, artifacts and
+caches. You may leave `actions: write` out. The picture is drawn all the same, but
+the Action can no longer ask GitHub to keep the daily runs on, and each run says so:
+if GitHub turns them off after 60 days without activity, you turn them on again in
+the Actions tab.
 
 The Action runs a binary only after GitHub's attestation shows this
 repository's release workflow built it from the version's tag.
