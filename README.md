@@ -44,9 +44,31 @@ It takes a few minutes and no secret: the workflow's built-in token reads your p
 
 1. **Open your profile repository**, the public one named after you, such as `octo-hero/octo-hero`.
    If you have none, [create it](https://github.com/new) with a README.
-2. **Add the workflow.** Copy [examples/profile-workflow.yml](examples/profile-workflow.yml) into it as
+2. **Add the workflow.** Copy the lines below, which are also in
+   [examples/profile-workflow.yml](examples/profile-workflow.yml), into a file named
    `.github/workflows/git-dungeon.yml`. On github.com, choose Add file, Create new file, type that
    whole path as the name, paste and commit.
+
+```yaml
+name: git-dungeon
+
+on:
+  schedule:
+    # In UTC. "50 0 * * *" is every day just after midnight, "50 0 * * 1" every Monday.
+    - cron: "50 0 * * *"
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/git-dungeon.yml, dungeon.toml, "dungeon/**"]
+
+permissions:
+  contents: write # to publish the picture, on the branch dungeon
+  actions: write # to ask GitHub to keep the daily runs on
+
+jobs:
+  dungeon:
+    uses: exdsgift/git-dungeon/.github/workflows/play.yml@v0
+```
+
 3. **Add the picture** to its `README.md`, where you want it, with your username in place of both
    `LOGIN`:
 
@@ -60,7 +82,11 @@ It takes a few minutes and no secret: the workflow's built-in token reads your p
    when the first run ends, after a minute or two: your pull requests take a while to read.
 
 The picture lives on a branch of its own, `dungeon`, with a single commit that each run replaces, so
-your profile's history does not grow.
+your profile's history does not grow. The workflow is short because the work is done by
+[one kept here](.github/workflows/play.yml): when a release corrects it, you have nothing to copy again.
+
+You can also show the picture [on a website, in a portfolio or in another
+repository](docs/configuration.md#the-picture-elsewhere).
 
 ### Let your coding agent do it
 
