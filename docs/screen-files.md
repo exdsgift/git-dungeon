@@ -428,7 +428,9 @@ A slot is a name between braces that your data fill. Used where it means nothing
 | Slot                 | What it gives                                                             | Where            |
 | -------------------- | ------------------------------------------------------------------------- | ---------------- |
 | `{login}`            | Your username                                                             | every screen     |
-| `{level}`            | The contributions of the last year divided by 100, from 1 to 99           | every screen     |
+| `{level}`            | Your [level](configuration.md#how-far-you-have-come), from 1 up           | every screen     |
+| `{streak}`           | The days with contributions since the last 7 empty ones in a row          | every screen     |
+| `{floor}`            | 1, and one more for every 7 days with contributions                       | every screen     |
 | `{stars}`            | The stars of all your public repositories, without forks                  | every screen     |
 | `{year}`             | The year your account was created                                         | every screen     |
 | `{repo.name}`        | The project, without its owner                                            | places and rooms |
@@ -438,6 +440,7 @@ A slot is a name between braces that your data fill. Used where it means nothing
 | `{agent.name}`       | The agent                                                                 | lists of agents  |
 | `{agent.glyph}`      | Its portrait, one character                                               | lists of agents  |
 | `{agent.ink}`        | Its colour                                                                | lists of agents  |
+| `{agent.level}`      | Its level, from 1 up: the square root of the pull requests it signed      | lists of agents  |
 | `{agent.merged}`     | Your merged pull requests it signed                                       | lists of agents  |
 | `{agent.hearts}`     | Its hearts, from 0 to 5: one at 1, 5, 20, 50 and 100 merged pull requests | lists of agents  |
 | `{language.name}`    | The language; JavaScript and TypeScript are `JS` and `TS`                 | lists of languages |
