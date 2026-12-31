@@ -131,7 +131,7 @@ Woods and water are scenery. The rest stands for something real.
     <td align="center" width="56"><img src="docs/glyphs/tree.png" width="30" alt="" /></td>
     <td><b>A day on the map.</b> The more you did, the taller what grows there</td>
     <td align="center" width="56"><img src="docs/glyphs/bug.png" width="30" alt="" /></td>
-    <td><b>The foe of the week.</b> Each of your last seven days strikes it with its contributions</td>
+    <td><b>The foe of the week.</b> On each of the last seven whole days, the party strikes it with your contributions</td>
   </tr>
 </table>
 
@@ -194,8 +194,17 @@ with a boat.
   <img src="docs/foes.gif" width="840" alt="The ten foes: Legacy, Bug, Flaky, Overdue, Leak, Tangle, Depends, Relapse, Clash and Backlog" />
 </p>
 
-A new one comes every Monday. Its life is all you did in the last seven days, and each day takes its part;
-a day off is a rest. Legacy is the code nobody dares to touch, Flaky goes dark now and then, and Backlog
+A new one comes each week. You and your first two agents fight it over the last seven whole days, and each day
+strikes with its contributions, the best one hardest. How it ends is a matter of what your weeks are like:
+
+| Your week, beside your usual one | What happens                                                             |
+| -------------------------------- | ------------------------------------------------------------------------ |
+| Half as much again, or more      | **Triumph.** The foe bursts, and leaves something on the altar           |
+| About the same                   | **Victory.** The foe falls. So it does if you are new, or back from a pause |
+| Less than two fifths             | **Retreat.** The foe stands, and everybody leaves in one piece           |
+| Less than a fifth, or nothing    | **Rest.** No fight: a camp, a lake, snow, a night's sleep, the dawn or a meadow, another one in each game |
+
+Nobody ever falls, a day off costs nothing, and next week is another week. Legacy is the code nobody dares to touch, Flaky goes dark now and then, and Backlog
 eats everything.
 
 ## Your party
