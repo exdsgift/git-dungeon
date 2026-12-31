@@ -4,7 +4,7 @@
 mod shapes;
 
 use crate::agents::{self, AUTO, PullRequest, SINCE};
-use crate::data::{Day, Language, Repo, Snapshot, civil_date};
+use crate::data::{Day, Language, Repo, Snapshot, civil_date, today};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use shapes::{Account, List, Owned, Pull, Repository};
@@ -15,7 +15,7 @@ use std::fmt;
 use std::io::ErrorKind;
 use std::process::Command;
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 /// Why a profile could not be read.
 #[derive(Debug)]
@@ -68,7 +68,6 @@ impl fmt::Display for CollectError {
 
 impl Error for CollectError {}
 
-const SECONDS_PER_DAY: u64 = 86_400;
 /// The most projects shown.
 const PROJECTS: usize = 6;
 /// The days whose commits tell what a person works on.
@@ -108,12 +107,18 @@ const PULL_REQUESTS: &str = "query($login: String!, $after: String) { user(login
 
 /// Reads what GitHub shows of `login`. `projects` are names as `owner/name`, which always have a
 /// place, and `AUTO`, which fills the others with the repositories of the most recent commits.
-pub fn collect(login: &str, projects: &[String]) -> Result<Snapshot, CollectError> {
-    let today = days_since_epoch();
+/// `known` are the places of the last snapshot, by project: a name that GitHub no longer has is told
+/// apart, and left out, if it is there, or else it is an error.
+pub fn collect(
+    login: &str,
+    projects: &[String],
+    known: &BTreeMap<String, String>,
+) -> Result<(Snapshot, Vec<String>), CollectError> {
+    let today = today();
     let from = format!("{}T00:00:00Z", civil_date(today - LATELY));
     let profile = ask(login, PROFILE, &[("login", login), ("from", &from)])?;
     let profile = parse_profile(&profile, login)?;
-    let repos = choose(projects, &profile.recent, |name| {
+    let (repos, gone) = choose(projects, &profile.recent, known, |name| {
         // A name without an owner is one GitHub does not have either.
         let (owner, short) = name.split_once('/').unwrap_or(("", name));
         parse_project(
@@ -123,7 +128,7 @@ pub fn collect(login: &str, projects: &[String]) -> Result<Snapshot, CollectErro
     })?;
     let (stars, languages) = add_up(&pages(login, "repositories", OWNED, parse_owned)?);
     let pulls = pages(login, "pull requests", PULL_REQUESTS, parse_pulls)?;
-    Ok(Snapshot {
+    let snapshot = Snapshot {
         login: login.to_owned(),
         collected: civil_date(today),
         created: profile.created,
@@ -134,7 +139,8 @@ pub fn collect(login: &str, projects: &[String]) -> Result<Snapshot, CollectErro
         agents: agents::count(&pulls),
         merged_week: merged_week(&pulls, today),
         places: BTreeMap::new(),
-    })
+    };
+    Ok((snapshot, gone))
 }
 
 /// Asks `gh` one query about an account or a project, and again if the trouble may pass.
@@ -354,24 +360,34 @@ fn parse_project(response: &Value, name: &str) -> Result<Repo, CollectError> {
 }
 
 /// The projects shown, in the order of the list. The ones it names have the first claim, and `find`
-/// looks for all of them; `recent` ones take the places left, where `AUTO` is written.
+/// looks for all of them; `recent` ones take the places left, where `AUTO` is written. Also the names
+/// that are gone: `known` has them, so they are no typing mistakes.
 fn choose(
     list: &[String],
     recent: &[Repo],
+    known: &BTreeMap<String, String>,
     find: impl Fn(&str) -> Result<Repo, CollectError>,
-) -> Result<Vec<Repo>, CollectError> {
+) -> Result<(Vec<Repo>, Vec<String>), CollectError> {
     let place = |repos: &[Repo], wanted: &Repo| {
         let same = |repo: &Repo| repo.name.eq_ignore_ascii_case(&wanted.name);
         repos.iter().position(same)
     };
-    let mut chosen: Vec<Repo> = Vec::new();
+    let (mut chosen, mut gone): (Vec<Repo>, Vec<String>) = Default::default();
     let mut auto = None;
     for entry in list {
         if entry.eq_ignore_ascii_case(AUTO) {
             auto = auto.or(Some(chosen.len()));
             continue;
         }
-        let named = find(entry)?;
+        let named = match find(entry) {
+            Err(CollectError::ProjectNotFound(name))
+                if known.keys().any(|known| known.eq_ignore_ascii_case(&name)) =>
+            {
+                gone.push(name);
+                continue;
+            }
+            found => found?,
+        };
         if place(&chosen, &named).is_none() {
             // Only the recent ones tell the person's commits.
             let known = place(recent, &named).map(|at| recent[at].clone());
@@ -386,7 +402,7 @@ fn choose(
         let at = at.min(chosen.len());
         chosen.splice(at..at, others);
     }
-    Ok(chosen)
+    Ok((chosen, gone))
 }
 
 /// Reads one answer to `OWNED`.
@@ -449,12 +465,6 @@ fn merged_week(pulls: &[PullRequest], today: i64) -> u32 {
     let week = civil_date(today - 6)..=civil_date(today);
     let merged = pulls.iter().filter_map(|pull| pull.merged.as_ref());
     merged.filter(|day| week.contains(day)).count() as u32
-}
-
-/// Whole days from 1970-01-01 to now, in UTC.
-fn days_since_epoch() -> i64 {
-    let elapsed = SystemTime::now().duration_since(UNIX_EPOCH);
-    elapsed.map_or(0, |elapsed| (elapsed.as_secs() / SECONDS_PER_DAY) as i64)
 }
 
 #[cfg(test)]
@@ -527,6 +537,13 @@ mod tests {
         parse_project(&answer, name)
     }
 
+    /// The projects chosen when no earlier snapshot is there.
+    fn chosen(entries: &[&str], recent: &[Repo]) -> Vec<Repo> {
+        let (chosen, gone) = choose(&list(entries), recent, &BTreeMap::new(), find).unwrap();
+        assert!(gone.is_empty());
+        chosen
+    }
+
     #[test]
     fn projects_are_the_six_with_most_commits_lately() {
         let answer = profile(&[
@@ -549,7 +566,7 @@ mod tests {
             "octo-hero/reef",
             "octo-hero/tide",
         ];
-        let auto = choose(&list(&["auto"]), &recent, find).unwrap();
+        let auto = chosen(&["auto"], &recent);
         assert_eq!(names(&auto), six);
         let first = Repo {
             name: "octo-hero/moss".to_owned(),
@@ -575,8 +592,8 @@ mod tests {
                 commits,
             })
             .collect();
-        let chosen = |entries: &[&str], recent: &[Repo]| {
-            let repos = choose(&list(entries), recent, find).unwrap();
+        let short = |entries: &[&str], recent: &[Repo]| {
+            let repos = chosen(entries, recent);
             let short = repos
                 .iter()
                 .map(|repo| repo.name.rsplit('/').next().unwrap());
@@ -613,12 +630,12 @@ mod tests {
             ),
             (vec![], ""),
         ] {
-            assert_eq!(chosen(&entries, &recent), expected, "{entries:?}");
+            assert_eq!(short(&entries, &recent), expected, "{entries:?}");
         }
-        assert_eq!(chosen(&["auto", "a/map"], &recent[..2]), "one two map");
+        assert_eq!(short(&["auto", "a/map"], &recent[..2]), "one two map");
 
         // One that is busy keeps its commits; of another nothing is known.
-        let commits = |name: &str| choose(&list(&[name]), &recent, find).unwrap()[0].commits;
+        let commits = |name: &str| chosen(&[name], &recent)[0].commits;
         assert_eq!((commits("OCTO-HERO/one"), commits("a/map")), (7, 0));
     }
 
@@ -707,11 +724,34 @@ mod tests {
         let mut entries = list(&["auto", "a/b", "a/c", "a/d", "a/e", "a/f", "a/g"]);
         for at in [0, 1, 7] {
             entries.insert(at, "paper-guild/ghost".to_owned());
-            let error = choose(&entries, &[], find).unwrap_err();
+            // Another that the last snapshot had does not excuse it.
+            let known = BTreeMap::from([("a/ghost".to_owned(), "tower".to_owned())]);
+            let error = choose(&entries, &[], &known, find).unwrap_err();
             let named = matches!(&error, CollectError::ProjectNotFound(n) if n.ends_with("ghost"));
             assert!(named, "{error}");
             entries.remove(at);
         }
+    }
+
+    #[test]
+    fn a_project_that_vanished_is_left_out_and_told() {
+        let known = |name: &str| BTreeMap::from([(name.to_owned(), "tower".to_owned())]);
+        let ghost = "paper-guild/ghost";
+        let recent = [find("a/b").unwrap()];
+        // In whatever case GitHub wrote it.
+        for known in [known(ghost), known("Paper-Guild/Ghost")] {
+            let entries = list(&["a/map", ghost, "auto"]);
+            let (chosen, gone) = choose(&entries, &recent, &known, find).unwrap();
+            assert_eq!(names(&chosen), ["a/map", "a/b"]);
+            assert_eq!(gone, [ghost]);
+        }
+        // The game goes on without projects.
+        let alone = choose(&list(&[ghost]), &recent, &known(ghost), find).unwrap();
+        assert_eq!(alone, (vec![], list(&[ghost])));
+        // Any other trouble with it is no reason to leave it out.
+        let fails = |_: &str| Err(CollectError::GhMissing);
+        let error = choose(&list(&[ghost]), &recent, &known(ghost), fails).unwrap_err();
+        assert!(matches!(error, CollectError::GhMissing));
     }
 
     #[test]
@@ -955,7 +995,7 @@ mod tests {
     #[ignore = "reads the profile named in GIT_DUNGEON_LOGIN into out/profile.json"]
     fn read_a_profile() {
         let login = env::var("GIT_DUNGEON_LOGIN").expect("GIT_DUNGEON_LOGIN names no login");
-        let snapshot = collect(&login, &list(&[AUTO])).unwrap();
+        let (snapshot, _) = collect(&login, &list(&[AUTO]), &BTreeMap::new()).unwrap();
         fs::create_dir_all("out").unwrap();
         let written = serde_json::to_string_pretty(&snapshot).unwrap();
         fs::write("out/profile.json", written).unwrap();
