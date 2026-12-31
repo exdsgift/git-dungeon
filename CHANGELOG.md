@@ -8,9 +8,9 @@ All notable changes to git-dungeon are recorded here, following
 
 If you copied the example workflow, replace it once with the
 [short one](https://github.com/exdsgift/git-dungeon#set-it-up): from then on you have nothing to
-copy again. Keep your own `cron` and, under `with:`, only `login`, `config`, `screens` and `turn`,
-with quotes around a number; any other name there is an error. The long copy goes on working. Keep
-it if you use `token` or `output-dir`, another runner or steps of your own.
+copy again. Keep your own `cron` and `paths` and, under `with:`, only `login`, `config`, `screens`
+and `turn`, with quotes around a number; any other name there is an error. The long copy goes on
+working. Keep it if you use `token` or `output-dir`, another runner or steps of your own.
 
 ### Added
 

@@ -264,10 +264,11 @@ you push them.
 
 ### The Action by itself
 
-For steps of your own, or another runner, call the Action in a job of yours. It draws the pictures and
-publishes nothing:
+For steps of your own, or another runner, call the Action in a job of yours, after the checkout that brings your
+`dungeon.toml` and your screens. It draws the pictures and publishes nothing:
 
 ```yaml
+- uses: actions/checkout@v7
 - uses: exdsgift/git-dungeon@v0
 ```
 
@@ -277,9 +278,10 @@ It takes the inputs above and two more: `output-dir`, the folder for the picture
 It has one output, `old`. It is `true` when the profile it played was read more than 7 days ago, because GitHub
 could not be read since, and `false` otherwise.
 
-[play.yml](../.github/workflows/play.yml), the workflow that the short one calls, shows how to publish the
-pictures and how to fail on `old`, so that GitHub writes to you. If you start from a copy of it, write
-`exdsgift/git-dungeon@v0` in place of `$/`.
+To publish them too, start from
+[the long workflow of 0.2.0](https://github.com/exdsgift/git-dungeon/blob/v0.2.0/examples/profile-workflow.yml),
+which is whole and goes on working. It also fails on `old`, so that GitHub writes to you. Fixes to its steps do not
+reach a copy.
 
 ## The picture elsewhere
 
@@ -313,6 +315,7 @@ Good to know:
 - GitHub keeps a picture for 5 minutes, so a new game may take that long to show.
 - A website with a Content Security Policy must allow `raw.githubusercontent.com` under `img-src`.
 - The picture of a private repository does not show.
+- If the host of your website builds every branch, as Vercel does, tell it to leave `dungeon` out.
 
 ## On the command line
 
