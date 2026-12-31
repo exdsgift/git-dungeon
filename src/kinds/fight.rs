@@ -106,7 +106,8 @@ mod tests {
             count,
         };
         let week: Vec<Day> = counts.iter().map(day).collect();
-        let (fight, foe) = (&library.fights["altar"], &library.foes[foe]);
+        let foe = &library.foes[foe];
+        let fight = &library.fights[&foe.arena];
         draw(fight, foe, &turns(&week), &profile(&Snapshot::example()))
     }
 

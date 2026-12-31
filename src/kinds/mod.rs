@@ -192,7 +192,7 @@ pub mod tests {
         scenes.push(("chart".to_owned(), chart::draw(&person, 9)));
         let turns = story::fight::turns(snapshot.week());
         for (name, foe) in &library.foes {
-            let scene = fight::draw(&library.fights["altar"], foe, &turns, &person);
+            let scene = fight::draw(&library.fights[&foe.arena], foe, &turns, &person);
             scenes.push((format!("foes/{name}"), scene));
         }
 

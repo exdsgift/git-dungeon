@@ -11,6 +11,9 @@ All notable changes to git-dungeon are recorded here, following
 - `show` takes every name that `--screen` does: `foes/bug` for the fight with one foe,
   and the name of a file alone, as `tower` or `bug`. The names it took before mean what
   they did.
+- More rooms for the fight: a file in `fights/` with a name of its own is where the foes
+  that say `arena = "its-name"` are fought. The others stay at the altar.
+- More titles: each file in `titles/` has its game, in the order of their names.
 
 ## [0.1.0] - 2026-12-30
 

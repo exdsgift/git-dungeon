@@ -19,7 +19,7 @@ use std::fmt;
 /// names of their files.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Slide {
-    Title,
+    Title(String),
     Place {
         project: usize,
         place: String,
@@ -65,7 +65,11 @@ pub fn slides(names: &[String], turn: u64, library: &Library, snapshot: &Snapsho
     let mut slides = Vec::new();
     for one in asked {
         match one {
-            Asked::Title => slides.push(Slide::Title),
+            Asked::Title => {
+                let titles: Vec<&String> = library.titles.keys().collect();
+                let title = titles[(turn % titles.len() as u64) as usize];
+                slides.push(Slide::Title(title.clone()));
+            }
             Asked::Chart => slides.push(Slide::Chart),
             Asked::Fight => {
                 let foes: Vec<&str> = library.foes.keys().map(String::as_str).collect();
@@ -99,7 +103,8 @@ fn projects(turn: u64, entries: usize, of: usize) -> impl Iterator<Item = usize>
 impl fmt::Display for Slide {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            Slide::Title => f.write_str("title"),
+            // Not which one: that is the turn's to say, and no name asks for it.
+            Slide::Title(_) => f.write_str("title"),
             Slide::Place { place, .. } => write!(f, "places/{place}"),
             Slide::Room { room, .. } => write!(f, "rooms/{room}"),
             Slide::List(name) => f.write_str(name),
@@ -163,7 +168,7 @@ fn part(slide: &Slide, scene: Scene, turn: u64, library: &Library) -> Vec<Grid> 
     let all = scene.frames.len();
     let (start, length) = match slide {
         // Nothing happens there: four seconds are enough to look around.
-        Slide::Title | Slide::Place { .. } => (0, 40),
+        Slide::Title(_) | Slide::Place { .. } => (0, 40),
         // A story, from its beginning to its end.
         Slide::Room { .. } | Slide::Fight(_) => (0, all),
         // The last day, the best one and one more.
@@ -224,7 +229,7 @@ fn draw(slide: &Slide, config: &Config, library: &Library, snapshot: &Snapshot) 
         Some(Scope { repo, ..person })
     };
     Some(match slide {
-        Slide::Title => title::draw(library.titles.get("fire")?, &person, &pals, hero),
+        Slide::Title(name) => title::draw(library.titles.get(name)?, &person, &pals, hero),
         Slide::Place { project, place } => {
             let place = library.places.get(place)?;
             place::draw(place, &about(*project)?, &pals, hero)
@@ -248,7 +253,8 @@ fn draw(slide: &Slide, config: &Config, library: &Library, snapshot: &Snapshot) 
             chart::draw(&person, issues.sum())
         }
         Slide::Fight(foe) => {
-            let (fight, foe) = (library.fights.get("altar")?, library.foes.get(foe)?);
+            let foe = library.foes.get(foe)?;
+            let fight = library.fights.get(&foe.arena)?;
             let turns = story::fight::turns(snapshot.week());
             fight::draw(fight, foe, &turns, &person)
         }
@@ -265,7 +271,7 @@ mod tests {
     use crate::kinds::{Hero, check};
     use crate::paint::tests::cell;
     use crate::palette::Ink;
-    use crate::screen::{Letter, NOT_LISTS};
+    use crate::screen::{Letter, Map, NOT_LISTS};
     use std::collections::{BTreeMap, BTreeSet};
     use std::time::Instant;
 
@@ -293,6 +299,11 @@ mod tests {
 
     fn owned(names: &[&str]) -> Vec<String> {
         names.iter().map(|&name| name.to_owned()).collect()
+    }
+
+    /// The shipped one.
+    fn title() -> Slide {
+        Slide::Title("fire".to_owned())
     }
 
     fn place(project: usize, place: &str) -> Slide {
@@ -394,6 +405,40 @@ mod tests {
     }
 
     #[test]
+    fn titles_take_turns_by_game_in_the_order_of_their_names() {
+        let mut library = library();
+        let snapshot = example(&library);
+        let show = owned(&["title", "chart"]);
+        // The place of the hero tells which one it is.
+        let mut camp = library.titles["fire"].clone();
+        let rows = vec![vec!['@'; 14]; 14];
+        camp.place.map = Map::new(&rows);
+        library.titles.insert("camp".to_owned(), camp);
+        let is_camp = |turn| {
+            let (_, screens) = play(&show, turn, &Config::default(), &library, &snapshot).unwrap();
+            let hero = cell('⚇', Ink::GREEN, Ink::BLACK);
+            screens[0][0].get(1, 1) == hero
+        };
+        assert_eq!([0, 1, 2, 3].map(is_camp), [true, false, true, false]);
+    }
+
+    #[test]
+    fn a_fight_is_drawn_in_the_arena_of_its_foe() {
+        let mut library = library();
+        let snapshot = example(&library);
+        let mut bare = library.fights["altar"].clone();
+        bare.common.art.clear();
+        library.fights.insert("crypt".to_owned(), bare);
+        library.foes.get_mut("bug").unwrap().arena = "crypt".to_owned();
+        let wall = |foe: &str| {
+            let show = owned(&[foe]);
+            let (_, screens) = play(&show, 0, &Config::default(), &library, &snapshot).unwrap();
+            screens[0][0].get(1, 5) == cell('│', Ink::NAVY, Ink::BLACK)
+        };
+        assert_eq!((wall("bug"), wall("leak")), (false, true));
+    }
+
+    #[test]
     fn with_few_projects_the_other_entries_are_left_out() {
         let library = library();
         let mut snapshot = example(&library);
@@ -401,10 +446,10 @@ mod tests {
         let show = owned(&["project", "title", "project", "room"]);
         for turn in 0..3 {
             let shown = slides(&show, turn, &library, &snapshot);
-            assert_eq!(shown, [place(0, "arena"), room(0, "arena"), Slide::Title]);
+            assert_eq!(shown, [place(0, "arena"), room(0, "arena"), title()]);
         }
         snapshot.repos.clear();
-        assert_eq!(slides(&show, 5, &library, &snapshot), [Slide::Title]);
+        assert_eq!(slides(&show, 5, &library, &snapshot), [title()]);
     }
 
     #[test]
@@ -650,7 +695,7 @@ mod tests {
             ("rooms/tower", "rooms/tower", room(5, "tower")),
             ("crypt", "rooms/crypt", room(0, "crypt")),
             ("bug", "foes/bug", bug),
-            ("title", "title", Slide::Title),
+            ("title", "title", title()),
             ("chart", "chart", Slide::Chart),
             ("spells", "spells", Slide::List("spells".to_owned())),
         ] {
@@ -804,7 +849,7 @@ mod tests {
         let goose = cell('♪', Ink::WHITE, Ink::BLACK);
 
         for (slide, map) in [
-            (Slide::Title, &library.titles["fire"].place.map),
+            (title(), &library.titles["fire"].place.map),
             (place(2, "tower"), &library.places["tower"].map),
         ] {
             let grid = first(&slide);

@@ -338,6 +338,8 @@ pub struct Foe {
     pub ink: Ink,
     /// How many moments a pose lasts.
     pub every: usize,
+    /// The file in `fights/` of the room it is fought in.
+    pub arena: String,
     pub poses: Vec<Art>,
     /// What it brings into the room.
     pub art: Vec<Art>,
@@ -360,8 +362,14 @@ impl Library {
                 });
                 for name in names {
                     let path = format!("{given}/{folder}/{name}");
-                    if let Some(what) = unshown(folder, &name) {
-                        unread.push(format!("{path}: nothing would show it; {what}"));
+                    if let Some(name) = name.strip_suffix(".toml")
+                        && folder == "lists"
+                        && NOT_LISTS.contains(&name)
+                    {
+                        unread.push(format!(
+                            "{path}: nothing would show it; {name} is another screen in show, call \
+                             the list something else"
+                        ));
                     }
                     match fs::read_to_string(dir.join(folder).join(&name)) {
                         Ok(text) => files.push((path, text)),
@@ -371,7 +379,14 @@ impl Library {
             }
         }
         match Library::parse(&files) {
-            Ok(library) if unread.is_empty() => Ok(library),
+            Ok(library) if unread.is_empty() => {
+                let found = library.misplaced(&files[SHIPPED.len()..]);
+                if found.is_empty() {
+                    Ok(library)
+                } else {
+                    Err(Problems(found))
+                }
+            }
             Ok(_) => Err(Problems(unread)),
             Err(Problems(found)) => Err(Problems([unread, found].concat())),
         }
@@ -401,23 +416,29 @@ impl Library {
             Err(Problems(found))
         }
     }
-}
 
-/// What to do about a file of one's own whose name nothing ever looks for.
-fn unshown(folder: &str, name: &str) -> Option<String> {
-    let only = match (folder, name.strip_suffix(".toml")?) {
-        ("titles", name) if name != "fire" => "fire.toml",
-        ("fights", name) if name != "altar" => "altar.toml",
-        ("lists", name) if NOT_LISTS.contains(&name) => {
-            return Some(format!(
-                "{name} is another screen in show, call the list something else"
-            ));
-        }
-        _ => return None,
-    };
-    Some(format!(
-        "call it {only}, to take the place of the shipped one"
-    ))
+    /// What is wrong between the files of one's `own`, each right by itself: an arena where no foe is
+    /// fought, or a foe whose arena is not there.
+    fn misplaced(&self, own: &[(String, String)]) -> Vec<String> {
+        let problem = |(path, _): &(String, String)| {
+            let (folder, file) = path.rsplit_once('/')?;
+            let name = file.strip_suffix(".toml")?;
+            match folder.rsplit('/').next()? {
+                "fights" if !self.foes.values().any(|foe| foe.arena == name) => Some(format!(
+                    "{path}: nothing would show it; write arena = {name:?} in the file of a foe"
+                )),
+                "foes" if !self.fights.contains_key(&self.foes[name].arena) => {
+                    let arenas: Vec<_> = self.fights.keys().map(String::as_str).collect();
+                    let (arena, arenas) = (&self.foes[name].arena, arenas.join(", "));
+                    Some(format!(
+                        "{path}, arena: {arena:?} is no arena; use {arenas}"
+                    ))
+                }
+                _ => None,
+            }
+        };
+        own.iter().filter_map(problem).collect()
+    }
 }
 
 /// The names of the screens in a folder that come with the program.
@@ -692,7 +713,8 @@ shine = true
         on_disk.sort();
         shipped.sort();
         assert_eq!(shipped, on_disk);
-        Library::load(None).unwrap();
+        let library = Library::load(None).unwrap();
+        assert_eq!(library.misplaced(&shipped), Vec::<String>::new());
     }
 
     #[test]
@@ -787,12 +809,10 @@ shine = true
             let found = SHIPPED.iter().find(|(path, _)| *path == name);
             found.unwrap().1
         };
-        write(&dir, "titles/fire.toml", shipped("titles/fire.toml"));
+        write(&dir, "titles/camp.toml", shipped("titles/fire.toml"));
         write(&dir, "fights/altar.toml", shipped("fights/altar.toml"));
         write(&dir, "lists/crew.toml", shipped("lists/party.toml"));
         Library::load(Some(&dir)).unwrap();
-        write(&dir, "titles/camp.toml", shipped("titles/fire.toml"));
-        write(&dir, "fights/crypt.toml", shipped("fights/altar.toml"));
         for name in NOT_LISTS {
             write(
                 &dir,
@@ -801,20 +821,45 @@ shine = true
             );
         }
         let Problems(found) = Library::load(Some(&dir)).unwrap_err();
-        assert_eq!(found.len(), 2 + NOT_LISTS.len(), "{found:?}");
-        for (problem, own, name) in [
-            (&found[0], "titles/camp.toml", "fire.toml"),
-            (
-                &found[1 + NOT_LISTS.len()],
-                "fights/crypt.toml",
-                "altar.toml",
-            ),
-            (&found[1], "lists/chart.toml", "something else"),
-        ] {
-            let start = format!("{}/{own}: ", dir.display());
-            assert!(problem.starts_with(&start), "{problem}");
-            assert!(problem.contains(name), "{problem}");
+        assert_eq!(found.len(), NOT_LISTS.len(), "{found:?}");
+        let start = format!("{}/lists/chart.toml: ", dir.display());
+        assert!(found[0].starts_with(&start), "{}", found[0]);
+        assert!(found[0].contains("something else"), "{}", found[0]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_foe_is_fought_in_the_arena_it_names() {
+        let dir = scratch("arenas");
+        let in_a = |arena: &str| with(BUG, "ink = ", &format!("arena = \"{arena}\"\nink = "));
+        write(&dir, "fights/crypt.toml", ALTAR);
+        let problems = |dir: &Path| {
+            let found = Library::load(Some(dir)).unwrap_err().to_string();
+            found.replace(&dir.display().to_string(), "dungeon")
+        };
+        let unnamed = "dungeon/fights/crypt.toml: nothing would show it; write arena = \"crypt\" in \
+                       the file of a foe";
+        assert_eq!(problems(&dir), unnamed);
+        write(&dir, "foes/typo.toml", in_a("cript"));
+        let unknown = "dungeon/foes/typo.toml, arena: \"cript\" is no arena; use altar, crypt";
+        assert_eq!(problems(&dir), format!("{unnamed}\n{unknown}"));
+        write(&dir, "foes/typo.toml", in_a("crypt"));
+        let library = Library::load(Some(&dir)).unwrap();
+        assert_eq!(library.foes["typo"].arena, "crypt");
+        // Whoever names none is fought where everybody was.
+        assert_eq!(library.foes["bug"].arena, "altar");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_shipped_arena_may_be_left_without_foes() {
+        let dir = scratch("no-altar");
+        write(&dir, "fights/crypt.toml", ALTAR);
+        for name in shipped("foes") {
+            let foe = with(BUG, "ink = ", "arena = \"crypt\"\nink = ");
+            write(&dir, &format!("foes/{name}.toml"), foe);
         }
+        Library::load(Some(&dir)).unwrap();
         fs::remove_dir_all(dir).unwrap();
     }
 

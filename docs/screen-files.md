@@ -28,8 +28,8 @@ In a folder named `dungeon` in your profile repository, by kind:
 | `dungeon/rooms/NAME.toml`   | The room of a project                    | When a project has the place of the same name                  |
 | `dungeon/lists/NAME.toml`   | Your agents or your languages            | When `show` in `dungeon.toml` says `NAME`                      |
 | `dungeon/foes/NAME.toml`    | A foe                                    | In its week: foes take turns, in the order of their file names |
-| `dungeon/titles/fire.toml`  | The title                                | In place of the shipped one                                    |
-| `dungeon/fights/altar.toml` | The room where foes are fought           | In place of the shipped one                                    |
+| `dungeon/titles/NAME.toml`  | A title                                  | In its game: titles take turns, in the order of their file names |
+| `dungeon/fights/NAME.toml`  | A room where foes are fought             | With the foes that name it in `arena`                          |
 
 - A file with the name of a [shipped one](../assets) takes its place.
 - A list cannot be called `title`, `project`, `place`, `room`, `chart` or `fight`: those are other
@@ -44,7 +44,8 @@ git-dungeon --example --screen rooms/tower --output-dir out
 
 `--screen` takes the name of the file: `tower` for a place, `rooms/tower` for a room, `party` for a
 list, `bug` for a foe, `title` for the title. If a place has the name of a list, that shows the list:
-`places/NAME` is always the place. The room of the fight shows with any foe.
+`places/NAME` is always the place. A room of the fight shows with any of its foes. With more titles, add
+`--turn 1` for the second, and so on.
 
 A mistake in any file stops the program before it draws. It tells the file, the place and what to do,
 for all the mistakes it finds.
@@ -197,7 +198,7 @@ l = { glyph = "⟁", ink = "cream" }
 
 ## The title
 
-`dungeon/titles/fire.toml`, with `kind = "title"`, is written as a place, too. `title` may be left
+A file in `dungeon/titles`, with `kind = "title"`, is written as a place, too. `title` may be left
 out, and `!` must be: it is refused. Each flame `⟁` in `[things]` lights the ground around it in the colour of
 `floor`, and where no light reaches there is a dot in every cell. For a sky without dots, give a
 letter to nothing:
@@ -207,7 +208,8 @@ letter to nothing:
 n = { glyph = " ", ink = "black" }
 ```
 
-The [shipped one](../assets/titles/fire.toml) is a good start.
+The [shipped one](../assets/titles/fire.toml) is a good start. Call yours `fire.toml` to replace it, or
+anything else to have both, one a game.
 
 ## Pictures and texts
 
@@ -392,6 +394,7 @@ ink = "navy"
 | `ink`      | always      | The colour of the name                                                                                              |
 | `[[pose]]` | one or more | What it looks like, up to 5 columns by 4 rows: `glyphs`, `inks` or `ink` or `flicker`, and `grounds`, as in [`[[art]]`](#art) |
 | `every`    | no, 12      | How many moments a pose lasts, 600 at most, if there are more than one                                              |
+| `arena`    | no, `altar` | The name of the [room it is fought in](#the-room-of-the-fight)                                                      |
 | `[[art]]`  | no          | What it brings into the room, drawn over it, with `at`, `beat` and `every` of its own                               |
 
 A foe has no `kind`. The last row of a pose goes on row 9, above the altar, and its columns depend on
@@ -409,9 +412,13 @@ A day lasts 10 moments and the fight 70. With `every = 10`, a `beat` changes wit
 
 ## The room of the fight
 
-`dungeon/fights/altar.toml`, with `kind = "fight"`, holds only what
+A file in `dungeon/fights`, with `kind = "fight"`, holds only what
 [every screen](#what-every-screen-says) can say. Its pictures and texts stand behind the foe and all
 that the program draws. The [shipped one](../assets/fights/altar.toml) is a good start.
+
+Call it `altar.toml` and it takes the place of the shipped one, for every foe that names no other. With a
+name of its own, as `crypt.toml`, it is one more: write `arena = "crypt"` in the files of the foes that are
+fought there, above their first `[[pose]]`. A room that no foe names is a mistake, as nothing would show it.
 
 ## Slots
 
