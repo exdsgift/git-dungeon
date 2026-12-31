@@ -6,6 +6,12 @@ All notable changes to git-dungeon are recorded here, following
 
 ## [Unreleased]
 
+### Changed
+
+- A passing trouble at GitHub or on the network no longer costs the day's picture: a
+  question that fails is asked up to three times, and so is the download of the
+  release. A wrong name, a refused token and a rate limit are still told at once.
+
 ## [0.1.0] - 2026-12-30
 
 ### Added
