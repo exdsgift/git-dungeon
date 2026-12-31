@@ -85,6 +85,9 @@ All notable changes to git-dungeon are recorded here, following
 
 ### Changed
 
+- `dungeon.json` forgets the name and the place of a project that is no longer shown, once it is
+  private or you had no commits to it for 90 days, unless `projects` names it. If it comes back it
+  gets a place anew; `[places]` fixes one for good.
 - A project renamed on GitHub keeps its place, where it got another one. GitHub is asked about
   the old names only when a project comes that no earlier run knew, and again at the next
   run if it does not say.

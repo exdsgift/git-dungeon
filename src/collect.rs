@@ -69,7 +69,7 @@ impl fmt::Display for CollectError {
 impl Error for CollectError {}
 
 /// What became of the projects that an earlier run knew.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Changes {
     /// The names in the configuration that GitHub no longer has.
     pub gone: Vec<String>,
@@ -77,6 +77,9 @@ pub struct Changes {
     pub moved: Vec<(String, String)>,
     /// The projects shown that may have had another name, as GitHub did not say.
     pub unsure: BTreeSet<String>,
+    /// The names to remember besides those of the projects shown: the public projects of the recent
+    /// commits, and the old names GitHub did not say anything of while some project is unsure.
+    pub kept: BTreeSet<String>,
 }
 
 /// The most projects shown.
@@ -137,7 +140,7 @@ pub fn collect(
         let answer = ask_once(name, PROJECT, &fields(name));
         parse_project(&answer.map_err(|(error, _)| error)?, name)
     };
-    let (moved, unsure) = renamed(&repos, &profile.recent, known, find);
+    let changes = renamed(&repos, &profile.recent, known, find);
     let (stars, languages) = add_up(&pages(login, "repositories", OWNED, parse_owned)?);
     let pulls = pages(login, "pull requests", PULL_REQUESTS, parse_pulls)?;
     let snapshot = Snapshot {
@@ -155,12 +158,7 @@ pub fn collect(
         seen: None,
         unsure: None,
     };
-    let changes = Changes {
-        gone,
-        moved,
-        unsure,
-    };
-    Ok((snapshot, changes))
+    Ok((snapshot, Changes { gone, ..changes }))
 }
 
 /// What `PROJECT` asks about a name. One without an owner is one GitHub does not have either.
@@ -431,15 +429,14 @@ fn choose(
     Ok((chosen, gone))
 }
 
-/// The names in `known` that are old ones, each with that of now, and the projects shown that may have had
-/// another name, as a question had no answer. It asks only while one of the projects shown has no place
+/// What became of the names in `known`, but for those that are gone. It asks only while one of the projects shown has no place
 /// in `known`, and only for the names GitHub did not just tell.
 fn renamed(
     shown: &[Repo],
     recent: &[Repo],
     known: &BTreeMap<String, String>,
     find: impl Fn(&str) -> Result<Repo, CollectError>,
-) -> (Vec<(String, String)>, BTreeSet<String>) {
+) -> Changes {
     let has_place = |name: &String| known.get(name).is_some_and(|place| !place.is_empty());
     let new = shown.iter().map(|repo| repo.name.clone());
     let mut new: BTreeSet<String> = new.filter(|name| !has_place(name)).collect();
@@ -447,7 +444,7 @@ fn renamed(
     let mut old: Vec<&String> = known.keys().filter(|name| !is_told(name)).collect();
     // The configuration may write the same project in another way, which has no place to bring.
     old.sort_by_key(|name| !has_place(name));
-    let (mut moved, mut failed) = (Vec::new(), None);
+    let (mut moved, mut failed) = (Vec::new(), Vec::new());
     for old in old {
         if new.is_empty() {
             break;
@@ -458,17 +455,26 @@ fn renamed(
                 moved.push((old.clone(), name));
             }
             Ok(_) | Err(CollectError::ProjectNotFound(_)) => {}
-            Err(error) => failed = Some(error),
+            Err(error) => failed.push((old, error)),
         }
     }
-    let Some(error) = failed.filter(|_| !new.is_empty()) else {
-        return (moved, BTreeSet::new());
+    let mut changes = Changes {
+        moved,
+        kept: recent.iter().map(|repo| repo.name.clone()).collect(),
+        ..Changes::default()
+    };
+    let Some((_, error)) = failed.last().filter(|_| !new.is_empty()) else {
+        return changes;
     };
     let names = Vec::from_iter(new.iter().map(String::as_str)).join(", ");
     // What gh says may take more lines than one.
     let error = error.to_string().replace(['\r', '\n'], " ");
     eprintln!("{names} may have had another name, to be asked again at the next reading: {error}");
-    (moved, new)
+    changes
+        .kept
+        .extend(failed.iter().map(|(old, _)| (*old).clone()));
+    changes.unsure = new;
+    changes
 }
 
 /// Reads one answer to `OWNED`.
@@ -840,28 +846,39 @@ mod tests {
             "a/down" => Err(CollectError::GhMissing),
             name => find(name),
         };
+        let told = |moved, unsure: &[&str], kept: &[&str]| {
+            let names = |names: &[&str]| names.iter().map(|&name| name.to_owned()).collect();
+            Changes {
+                gone: Vec::new(),
+                moved,
+                unsure: names(unsure),
+                kept: names(kept),
+            }
+        };
         let found = |old| renamed(&shown, &recent, &known(old), redirect);
-        let none = BTreeSet::new;
+        let new = || told(vec![pair("a/old", "a/new")], &[], &["a/busy"]);
         // The name with a place first, however the configuration writes it, and then no other.
         let old = [("A/Old", ""), ("a/lost", ""), ("a/old", "tower")];
-        assert_eq!(found(&old), (vec![pair("a/old", "a/new")], none()));
+        assert_eq!(found(&old), new());
         // One that has no place yet may be an old one too.
         let old = [("a/new", ""), ("a/old", "tower")];
-        assert_eq!(found(&old), (vec![pair("a/old", "a/new")], none()));
+        assert_eq!(found(&old), new());
         // Also one that is not shown, so that it is not asked about again.
         let old = [("a/lost", "tower"), ("paper-guild/ghost", "tower")];
-        assert_eq!(found(&old), (vec![pair("a/lost", "a/found")], none()));
+        let lost = || vec![pair("a/lost", "a/found")];
+        assert_eq!(found(&old), told(lost(), &[], &["a/busy"]));
         // A question that fails does not stop the others.
         let old = [("a/down", "hold"), ("a/old", "tower")];
-        assert_eq!(found(&old), (vec![pair("a/old", "a/new")], none()));
+        assert_eq!(found(&old), new());
         let old = [("a/down", "hold"), ("a/lost", "tower")];
-        let unsure = BTreeSet::from(["a/new".to_owned()]);
-        assert_eq!(found(&old), (vec![pair("a/lost", "a/found")], unsure));
+        // It is kept to be asked about again.
+        let kept = ["a/busy", "a/down"];
+        assert_eq!(found(&old), told(lost(), &["a/new"], &kept));
         // When each one shown has a place nobody asks.
         let nobody = |name: &str| panic!("{name} is asked for");
         let old = known(&[("a/old", "tower")]);
         let found = renamed(&shown[1..], &recent, &old, nobody);
-        assert_eq!(found, (vec![], none()));
+        assert_eq!(found, told(vec![], &[], &["a/busy"]));
     }
 
     #[test]

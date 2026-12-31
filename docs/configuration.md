@@ -113,9 +113,13 @@ Cline leaves no signature, and Kilo Code and Windsurf only sign reviews, so name
 ## How a project gets its place
 
 If `dungeon.toml` names a place for it under `[places]`, it has that one. Otherwise it gets the place that
-the fewest of your projects have, and keeps it from then on, even if it leaves the six and comes back. What
-each one has is written under `places` in `dungeon.json`, beside the picture on the `dungeon` branch: if you
-delete the branch, the places are given out again. A project that you rename on GitHub keeps its place too.
+the fewest of your projects have, and keeps it as long as it is one of the six. What each one has is written
+under `places` in `dungeon.json`, beside the picture on the `dungeon` branch: if you delete the branch, the places
+are given out again. A project that you rename on GitHub keeps its place too.
+
+One that leaves the six finds its place again if it comes back while you still have commits to it in the last 90
+days, or if `projects` names it. Any other is forgotten at the next reading: that file is public, and the project may
+be private by now. If it comes back later it gets a place anew. To fix one for good, name it under `[places]`.
 
 ## How a project gets its room
 

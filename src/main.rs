@@ -200,8 +200,19 @@ fn run(options: &Options, read: Reader) -> Result<String, Box<dyn Error>> {
                             *place = old;
                         }
                     }
-                    unsure.retain(|name| !snapshot.repos.iter().any(|repo| repo.name == *name));
+                    let is_shown =
+                        |name: &String| snapshot.repos.iter().any(|repo| repo.name == *name);
+                    unsure.retain(|name| !is_shown(name) && changes.kept.contains(name));
                     unsure.extend(changes.unsure);
+                    // Any other may be private now, and the file is public.
+                    let is_named = |name: &str| {
+                        let mut named = config.projects.iter();
+                        named.any(|project| project.eq_ignore_ascii_case(name))
+                    };
+                    places.retain(|name, _| {
+                        let is_kept = unsure.contains(name) || changes.kept.contains(name);
+                        is_kept || is_shown(name) || is_named(name)
+                    });
                     snapshot.unsure = Some(unsure).filter(|unsure| !unsure.is_empty());
                     moved = changes.moved;
                     // What the configuration names was found, now or before: also an old name that
@@ -488,13 +499,17 @@ mod tests {
         serde_json::from_value(snapshot).unwrap()
     }
 
-    /// Reads the example as if it were on GitHub.
+    /// Reads the example as if it were on GitHub, with recent commits to all the projects known.
     fn reader(
         login: &str,
         _: &[String],
-        _: &BTreeMap<String, String>,
+        known: &BTreeMap<String, String>,
     ) -> Result<(Snapshot, Changes), CollectError> {
-        Ok((example(json!({ "login": login })), Changes::default()))
+        let changes = Changes {
+            kept: known.keys().cloned().collect(),
+            ..Changes::default()
+        };
+        Ok((example(json!({ "login": login })), changes))
     }
 
     fn no_reader(
@@ -709,6 +724,11 @@ mod tests {
         let out = scratch("gone");
         let old = example(json!({ "places": { "a/ghost": "tower" } }));
         write(&out, DATA_FILE, serde_json::to_string(&old).unwrap());
+        write(&out, "my.toml", "projects = [\"A/Ghost\", \"auto\"]");
+        let options = || Options {
+            config: Some(out.join("my.toml")),
+            ..options("someone --screen title", &out)
+        };
         // It must be known at every run, not only at the first one without it.
         let without: Reader = |login, projects, known| {
             assert!(known.contains_key("a/ghost"));
@@ -721,7 +741,7 @@ mod tests {
             Ok((snapshot, changes))
         };
         for _ in 0..2 {
-            let report = run(&options("someone --screen title", &out), without).unwrap();
+            let report = run(&options(), without).unwrap();
             let said = "> [!WARNING]\n> a/ghost is no longer a public project on GitHub";
             assert!(report.starts_with(said), "{report}");
         }
@@ -947,8 +967,11 @@ mod tests {
             assert!(known.get("octo-hero/lantern").is_none_or(String::is_empty));
             assert!(known.contains_key("octo-hero/lamp"), "{projects:?}");
             let unsure = BTreeSet::from(["octo-hero/lantern".to_owned()]);
+            // The question about this one had no answer.
+            let kept = BTreeSet::from(["octo-hero/lamp".to_owned()]);
             let changes = Changes {
                 unsure,
+                kept,
                 ..Changes::default()
             };
             Ok((example(next), changes))
@@ -996,6 +1019,69 @@ mod tests {
             ("--turn 0", no_reader),
             ("someone", still),
         ]);
+        fs::remove_dir_all(&out).unwrap();
+    }
+
+    #[test]
+    fn a_project_that_may_be_private_leaves_the_file() {
+        let out = scratch("forgotten");
+        write(&out, "my.toml", "projects = [\"Me/Named\", \"auto\"]");
+        let options = |line: &str| Options {
+            config: Some(out.join("my.toml")),
+            // Without languages there is nothing to draw, which is quick.
+            ..options(&format!("{line} --screen spells"), &out)
+        };
+        let owned = |name: &str| name.to_owned();
+        let shown = Snapshot::example().repos;
+        let shown: Vec<&str> = shown.iter().map(|repo| repo.name.as_str()).collect();
+        let others = [
+            "me/busy",
+            "me/doubtful",
+            "me/named",
+            "me/old",
+            "me/private",
+            "me/private-doubtful",
+        ];
+        let all = shown.iter().chain(&others);
+        let all: BTreeMap<_, _> = all.map(|name| (owned(name), owned("tower"))).collect();
+        let last = json!({
+            "login": "someone",
+            "languages": [],
+            "places": all,
+            "unsure": ["me/doubtful", "me/private-doubtful"],
+        });
+        write(
+            &out,
+            DATA_FILE,
+            serde_json::to_string(&example(last)).unwrap(),
+        );
+        let before = files(&out);
+        let reading: Reader = |login, _, _| {
+            let owned = |name: &str| name.to_owned();
+            let changes = Changes {
+                moved: vec![(owned("me/old"), owned("me/new"))],
+                kept: ["me/busy", "me/doubtful", "me/new"].map(owned).into(),
+                ..Changes::default()
+            };
+            let read = json!({ "login": login, "languages": [] });
+            Ok((example(read), changes))
+        };
+        // Without GitHub nothing is forgotten.
+        run(&options("someone"), down).unwrap();
+        assert!(files(&out) == before);
+
+        run(&options("someone"), reading).unwrap();
+        let text = fs::read_to_string(out.join(DATA_FILE)).unwrap();
+        assert!(!text.contains("private"), "{text}");
+        let kept = ["me/busy", "me/doubtful", "me/named", "me/new"];
+        let expected = shown.iter().chain(&kept);
+        let mut expected: BTreeMap<_, _> =
+            expected.map(|name| (owned(name), owned("tower"))).collect();
+        expected.insert(owned("Me/Named"), String::new());
+        assert_eq!(places(&out), expected);
+        // Nor when it is drawn again.
+        run(&options("--turn 1"), no_reader).unwrap();
+        assert_eq!(places(&out), expected);
         fs::remove_dir_all(&out).unwrap();
     }
 

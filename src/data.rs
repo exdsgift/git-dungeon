@@ -28,7 +28,8 @@ pub struct Snapshot {
     pub(crate) agents: Vec<Usage>,
     /// Pull requests merged in the seven days before `collected`.
     pub(crate) merged_week: u32,
-    /// The place of each project, by its name. Projects no longer shown stay, to get theirs back. A name
+    /// The place of each project, by its name. Projects no longer shown stay for some time, to get theirs
+    /// back, as long as a reading finds them public. A name
     /// that was found but has no place yet has an empty one.
     #[serde(default)]
     pub places: BTreeMap<String, String>,
