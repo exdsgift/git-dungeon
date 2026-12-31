@@ -9,8 +9,9 @@ use crate::kinds::list::{self, Items};
 use crate::kinds::{Scene, chart, fight, place, room, title};
 use crate::languages::tongues;
 use crate::noise::noise;
-use crate::screen::{Library, NOT_LISTS, Of, shipped};
+use crate::screen::{Library, NOT_LISTS, Of, Room, shipped};
 use crate::slots::Scope;
+use crate::story::{self, room::Visit};
 use std::collections::BTreeSet;
 use std::fmt;
 
@@ -68,7 +69,7 @@ pub fn slides(names: &[String], turn: u64, library: &Library, snapshot: &Snapsho
             ("chart", None) => slides.push(Slide::Chart),
             ("fight", None) => {
                 let foes: Vec<&str> = library.foes.keys().map(String::as_str).collect();
-                let foe = foes[fight::foe_of(&foes, &snapshot.collected)];
+                let foe = foes[story::fight::foe_of(&foes, &snapshot.collected)];
                 slides.push(Slide::Fight(foe.to_owned()));
             }
             ("foes", Some(foe)) => slides.push(Slide::Fight(foe.to_owned())),
@@ -176,7 +177,7 @@ pub fn play(
     let screens = match slides.len() {
         0 => return None,
         1 => screens
-            .map(|(slide, scene)| alone(slide, scene, library))
+            .map(|(slide, scene)| alone(slide, scene, library, snapshot))
             .collect(),
         _ => game::join(screens.map(|(slide, scene)| part(slide, scene, turn, library))),
     };
@@ -218,10 +219,18 @@ fn part(slide: &Slide, scene: Scene, turn: u64, library: &Library) -> Vec<Grid> 
     moments
 }
 
+/// The visit of a project, by its position among those shown, to a room.
+fn visit(room: &Room, project: usize, snapshot: &Snapshot) -> Visit {
+    story::room::visit(room, snapshot.repos[project].stars)
+}
+
 /// The whole of a screen that is the only one, as a loop.
-fn alone(slide: &Slide, scene: Scene, library: &Library) -> Vec<Grid> {
+fn alone(slide: &Slide, scene: Scene, library: &Library, snapshot: &Snapshot) -> Vec<Grid> {
     let scene = match slide {
-        Slide::Room { room, .. } => room::alone(&library.rooms[room], scene),
+        Slide::Room { project, room } => {
+            let room = &library.rooms[room];
+            room::alone(room, &visit(room, *project, snapshot), scene)
+        }
         _ => scene,
     };
     scene.frames
@@ -252,8 +261,9 @@ fn draw(slide: &Slide, config: &Config, library: &Library, snapshot: &Snapshot) 
         }
         Slide::Room { project, room } => {
             let (room, scope) = (library.rooms.get(room)?, about(*project)?);
+            let visit = visit(room, *project, snapshot);
             let of = snapshot.repos.len();
-            room::draw(room, &scope, &pals, hero, *project, of)
+            room::draw(room, &visit, &scope, &pals, hero, *project, of)
         }
         Slide::List(name) => {
             let list = library.lists.get(name)?;
@@ -269,7 +279,8 @@ fn draw(slide: &Slide, config: &Config, library: &Library, snapshot: &Snapshot) 
         }
         Slide::Fight(foe) => {
             let (fight, foe) = (library.fights.get("altar")?, library.foes.get(foe)?);
-            fight::draw(fight, foe, &person)
+            let turns = story::fight::turns(snapshot.week());
+            fight::draw(fight, foe, &turns, &person)
         }
     })
 }
@@ -546,8 +557,10 @@ mod tests {
         // A room begins where the chest is open, and hides the jump in the dark.
         let (names, moments) = played(&["room"], 1, &snapshot).unwrap();
         assert_eq!(names, ["rooms/cells"]);
+        let cells = &library.rooms["cells"];
         let expected = room::alone(
-            &library.rooms["cells"],
+            cells,
+            &visit(cells, 1, &snapshot),
             Scene {
                 frames: whole(&room(1, "cells"), &snapshot),
             },
@@ -833,7 +846,7 @@ mod tests {
         };
         let first = |slide: &Slide| {
             let scene = draw(slide, &config, &library, &snapshot).unwrap();
-            alone(slide, scene, &library).swap_remove(0)
+            alone(slide, scene, &library, &snapshot).swap_remove(0)
         };
         let hero = cell('★', Ink::PINK, Ink::BLACK);
         let goose = cell('♪', Ink::WHITE, Ink::BLACK);

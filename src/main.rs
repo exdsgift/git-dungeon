@@ -21,6 +21,7 @@ mod phosphor;
 mod screen;
 mod show;
 mod slots;
+mod story;
 
 use collect::CollectError;
 use config::{Config, GIF_FILE, Picture};

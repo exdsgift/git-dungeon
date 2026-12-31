@@ -87,6 +87,7 @@ mod tests {
     use crate::kinds::{place, room};
     use crate::paint::tests::cell;
     use crate::screen::{Library, Tint};
+    use crate::story::room::visit;
 
     /// What a row of the screen says at a moment, as cells.
     fn row(one: &Text, y: i32, repo: &Repo, t: usize) -> Vec<Option<Cell>> {
@@ -373,9 +374,11 @@ say = "!"
         let library = Library::parse(&files).unwrap();
         let (snapshot, repo) = (Snapshot::example(), repo("atlas", 3, 0));
         let scope = scope(&snapshot, &repo);
+        let room = &library.rooms["x"];
+        let visit = visit(room, repo.stars);
         for scene in [
             place::draw(&library.places["x"], &scope, &[], &HERO),
-            room::draw(&library.rooms["x"], &scope, &[], &HERO, 0, 1),
+            room::draw(room, &visit, &scope, &[], &HERO, 0, 1),
         ] {
             let grid = &scene.frames[5];
             for (x, y, expected) in [
