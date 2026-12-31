@@ -60,6 +60,7 @@ jobs:
       # they look, is up to dungeon.toml and the folder dungeon in this repository, if
       # you add them.
       - uses: exdsgift/git-dungeon@v0
+        id: game
       - name: Publish the picture on the branch dungeon
         shell: bash
         run: |
@@ -78,3 +79,15 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           commit=$(git commit-tree "$tree" -m "git-dungeon: draw the next game")
           git push --quiet --force origin "$commit:refs/heads/dungeon"
+      # When GitHub cannot be read the game goes on with the profile as it last was. After
+      # more than 7 days this fails, once the picture is published, so that GitHub writes
+      # to you.
+      - name: Tell when the profile is too old
+        shell: bash
+        env:
+          OLD: ${{ steps.game.outputs.old }}
+        run: |
+          if [ "$OLD" = true ]; then
+            echo "::error title=git-dungeon has not read your profile for more than 7 days::The picture is a new game with the old profile. The warning of this run says why"
+            exit 1
+          fi

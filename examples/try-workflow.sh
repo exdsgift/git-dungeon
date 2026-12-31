@@ -19,8 +19,8 @@ awk -v out="$temp/step-" '
   { reading = 0 }
   /^ *run: \|$/ { reading = 1; key = indent; steps++; file = out steps }
 ' "$workflow"
-if [ ! -s "$temp/step-2" ] || [ -e "$temp/step-3" ]; then
-  echo "$workflow no longer has two shell steps; change this script with it" >&2
+if [ ! -s "$temp/step-3" ] || [ -e "$temp/step-4" ]; then
+  echo "$workflow no longer has three shell steps; change this script with it" >&2
   exit 1
 fi
 
@@ -124,6 +124,22 @@ expect "nothing else is published" "$(git -C "$origin" ls-tree --name-only dunge
 dungeon.json
 week.gif"
 expect "the branch has one commit" "$(git -C "$origin" rev-list --count dungeon)" 1
+
+# The last step comes after the one that publishes, and has the word of the Action.
+expect "the last step reads what the Action says" \
+  "$(grep -A 99 'uses: exdsgift/git-dungeon@' "$workflow" | grep -o 'id: game$\|git push\|OLD: .*')" \
+  'id: game
+git push
+OLD: ${{ steps.game.outputs.old }}'
+# An older Action says nothing.
+for old in false ""; do
+  expect "a profile that is not old is no failure (${old:-nothing})" "$(OLD=$old step 3 2>&1)" ""
+done
+if OLD=true step 3 > "$temp/said"; then
+  echo "FAILED: a profile that is too old passes in silence" >&2
+  exit 1
+fi
+expect "a profile that is too old fails and says so" "$(grep -c '^::error.*7 days' "$temp/said")" 1
 
 before=$(git -C "$origin" rev-parse dungeon)
 run 3
