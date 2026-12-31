@@ -20,6 +20,15 @@ All notable changes to git-dungeon are recorded here, following
   seven, each project having its own turns, is still one of the six shipped ones. A room
   of your own is always the one of its place, and `rooms/tower` is still the room in
   that file. The report calls a new room `room`, as no file has it.
+- Encounters: in about half of the games the party meets something in one of the rooms, a
+  merchant, a trap, a secret passage, a fountain, a chest that is a mimic or an animal that
+  comes along, with a line at the bottom that says what it is. Nobody is hurt, the star is
+  the same, and no two games running have the same one. In a room of yours it comes only
+  where there is space for it, and moves nothing.
+- Weather over the places: half of the games are clear, the others have rain, snow, fog or
+  night, one for the whole game. Snow is likelier from December to February, by the date of
+  the reading. `--screen`, and the names `places/NAME` and `rooms/NAME`, always show the
+  plain place and room.
 - The slots `{streak}`, `{floor}` and `{agent.level}`, for screens of your own: the days
   with contributions since the last seven empty ones in a row, a floor for every seven
   of those days, and the level of an agent, from the pull requests it signed. Floors and

@@ -1,5 +1,6 @@
 //! Rooms that nobody drew: each seed digs one of its own, out of numbers alone.
 
+use crate::encounter::{Encounter, fits, meet};
 use crate::noise::noise;
 use crate::palette::Ink;
 use crate::screen::{Art, Common, Letter, Map, Mark, Place, Room, Thing, Tint};
@@ -15,6 +16,9 @@ type Cells = BTreeSet<Cell>;
 
 /// After this many tries without a good room, one drawn by hand does.
 const TRIES: usize = 50;
+
+/// So many seeds are tried for a room with space for an encounter.
+const SEEDS: i64 = 12;
 
 /// Where the inside of a room may be: the walls take one cell more.
 const INSIDE: RangeInclusive<i32> = 2..=13;
@@ -132,6 +136,16 @@ pub fn room(seed: i64) -> Option<Room> {
     tries(seed).take(TRIES).flatten().next()
 }
 
+/// A room with an encounter in it, for the same project as the [`room`] of this `seed` and so with as many skulls:
+/// each is an issue. `spot` says where in the room it is. `None` if no try has space for that.
+pub fn room_with(encounter: Encounter, seed: i64, spot: i64) -> Option<Room> {
+    let skulls = room(seed)?.place.map.spots(Letter::Foe).len();
+    // Some shapes have never space for a stall: another seed has another shape.
+    let rooms = (seed..seed + SEEDS).flat_map(|seed| tries(seed).take(TRIES).flatten());
+    let mut met = rooms.filter_map(|room| meet(&room, encounter, spot, Some(skulls)));
+    met.next()
+}
+
 /// The tries of a seed, each with the room it made if that is a good one. They have the shape and the
 /// theme in common, or the shapes that are easy to dig would be seen more than the others.
 fn tries(seed: i64) -> impl Iterator<Item = Option<Room>> {
@@ -230,6 +244,7 @@ fn dig(shape: Shape, theme: &Theme, dice: &mut Dice) -> Option<Room> {
         place,
         path: way,
         chest,
+        meeting: None,
     })
 }
 
@@ -777,7 +792,7 @@ pub fn check(room: &Room) -> Result<(), String> {
         take("a skull is", (x, y))?;
         take("a skull is", (x, y + 1))?;
     }
-    Ok(())
+    fits(room)
 }
 
 #[cfg(test)]

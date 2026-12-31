@@ -9,6 +9,7 @@ when that file changes on the main branch.
 - [More pictures](#more-pictures)
 - [Which agents](#which-agents)
 - [How a project gets its place](#how-a-project-gets-its-place)
+- [Encounters and weather](#encounters-and-weather)
 - [In the workflow](#in-the-workflow)
 - [On the command line](#on-the-command-line)
 - [What is read](#what-is-read)
@@ -83,7 +84,7 @@ from there, and after the last project comes the first. A screen without data is
 
 One name alone, as in `show = ["chart"]`, makes a picture of that screen only.
 
-A longer game is a heavier picture: about 3 MB with two projects, and twice that with six.
+A longer game is a heavier picture: 3 to 4 MB with two projects, and twice that with six.
 
 ## More pictures
 
@@ -133,6 +134,22 @@ without a room, `rooms/NAME` borrows a shipped one, always the same for that pro
 
 What the program prints, and the summary of a run, name the screens of each picture. A new room is only `room`
 there: it has no file to ask for.
+
+## Encounters and weather
+
+They come by chance, made of your name, the day of the reading and the turn: the same data and turn always give
+the same ones. They change nothing of what your numbers say.
+
+**Encounters.** In about half of the games the party meets something in one of the rooms, and a line at the bottom
+says what: a merchant, a trap, a secret passage, a fountain, a chest that is a mimic, or an animal that comes
+along. Two games running never have the same one. In a room that has a file, shipped or yours, it comes only
+where nothing else is.
+
+**Weather.** Half of the games are clear. In the others there is rain, snow, fog or night over the places, the same
+for the whole game. Snow is likelier from December to February.
+
+Whatever you ask for by the name of its file, as `places/tower` or `rooms/tower`, is plain, without weather or
+encounter. So is all that `--screen` shows, `place` and `room` too: whoever draws a place sees what they drew.
 
 ## How far you have come
 
@@ -238,7 +255,7 @@ git-dungeon --example --screen tower --output-dir out
 | `LOGIN`            | The account to read. It comes first; without it the program draws again what it read last, and also when GitHub cannot be read, with a warning |
 | `--output-dir DIR` | The folder that receives the pictures and `dungeon.json`. Always needed                                    |
 | `--turn N`         | Which game to play, counted from 0, the default                                                            |
-| `--screen NAME`    | One screen alone, by any name that `show` takes: `title`, `party`, `tower`, `rooms/tower`, `bug`. Only `project` is two: its place, then its room. With `room`, `--turn` says which one |
+| `--screen NAME`    | One screen alone, by any name that `show` takes: `title`, `party`, `tower`, `rooms/tower`, `bug`. Only `project` is two: its place, then its room. With `room`, `--turn` says which one. Always without [weather or encounters](#encounters-and-weather) |
 | `--example`        | An invented profile instead of yours                                                                       |
 | `--config FILE`    | The configuration, if it is not `dungeon.toml`                                                             |
 | `--screens FOLDER` | Your own screens, if they are not in `dungeon`                                                             |

@@ -25,6 +25,8 @@ pub struct Config {
     pub(crate) languages: BTreeMap<String, Icon>,
     /// At least one.
     pub pictures: Vec<Picture>,
+    /// Whether places and rooms are shown without weather and encounters, to whoever looks at a file.
+    pub(crate) is_plain: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -64,6 +66,7 @@ impl Default for Config {
                 file: GIF_FILE.to_owned(),
                 show: SHOW.map(str::to_owned).to_vec(),
             }],
+            is_plain: false,
         }
     }
 }
@@ -128,7 +131,7 @@ impl Config {
     }
 
     /// The same choices, but for one picture that shows a screen alone, by one of the names a `show`
-    /// can have.
+    /// can have. Nothing is there by chance: whoever draws a place sees what they drew.
     pub fn only(self, name: &str, library: &Library) -> Result<Config, String> {
         names::find(name, library)?;
         Ok(Config {
@@ -136,6 +139,7 @@ impl Config {
                 file: GIF_FILE.to_owned(),
                 show: vec![name.to_owned()],
             }],
+            is_plain: true,
             ..self
         })
     }
@@ -248,6 +252,7 @@ fn read(check: &mut Check, raw: Raw, library: &Library) -> Config {
         places: raw.places,
         languages,
         pictures,
+        is_plain: false,
     }
 }
 

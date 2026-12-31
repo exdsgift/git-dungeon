@@ -12,6 +12,7 @@ mod config;
 mod data;
 mod dig;
 mod encode;
+mod encounter;
 mod font;
 mod game;
 mod grid;
@@ -30,6 +31,7 @@ mod screen;
 mod show;
 mod slots;
 mod story;
+mod weather;
 #[cfg(test)]
 mod year;
 
