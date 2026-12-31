@@ -25,7 +25,7 @@ In a folder named `dungeon` in your profile repository, by kind:
 | File                        | What it is                               | When it shows                                                  |
 | --------------------------- | ---------------------------------------- | -------------------------------------------------------------- |
 | `dungeon/places/NAME.toml`  | A project seen from above                | When a project has that place                                  |
-| `dungeon/rooms/NAME.toml`   | The room of a project                    | When a project has the place of the same name                  |
+| `dungeon/rooms/NAME.toml`   | The room of a project                    | Always, for a project with the place of the same name          |
 | `dungeon/lists/NAME.toml`   | Your agents or your languages            | When `show` in `dungeon.toml` says `NAME`                      |
 | `dungeon/foes/NAME.toml`    | A foe                                    | In its week: foes take turns, in the order of their file names |
 | `dungeon/titles/NAME.toml`  | A title                                  | In its game: titles take turns, in the order of their file names |
@@ -148,7 +148,8 @@ moments each.
 
 ## Rooms
 
-A room is written as a place, with these differences:
+Without a file of yours, a project has a new room in each game. With one, the projects that have the place
+of the same name always have your room. It is written as a place, with these differences:
 
 | Key     | Needed | What it is                                                                                                    |
 | ------- | ------ | ------------------------------------------------------------------------------------------------------------- |
