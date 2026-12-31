@@ -578,6 +578,7 @@ fn shores(water: &Cells, open: &Cells) -> Vec<Art> {
             glyph,
             ink: Tint::Ink(ink),
             ground: Ink::BLACK,
+            is_steady: false,
         };
         Some(Art {
             at: (x, y),

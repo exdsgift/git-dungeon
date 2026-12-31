@@ -165,7 +165,8 @@ drawn for a game is never drawn again for the next one.
   shines from 365. The foe is no harder to beat.
 - **The loot.** Three pieces after a triumph, and one after two victories out of three. A common piece has the
   colour of bone; a rare one that of a gem, with a line of light below it; a legendary one is of gold, with rays. Only
-  the first piece may be legendary, and its chances grow with the streak:
+  the first piece may be legendary. These are its chances, which grow with the streak; the other two pieces of a
+  triumph are common as often, and else rare:
 
 | Streak      | Common | Rare | Legendary |
 | ----------- | ------ | ---- | --------- |

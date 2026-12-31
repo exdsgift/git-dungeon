@@ -33,7 +33,8 @@ pub fn art(grid: &mut Grid, art: &Art, corner: (i32, i32), scope: &Scope, t: usi
         for (x, mark) in (left..).zip(row) {
             if mark.glyph != ' ' {
                 let (glyph, ink) = paint::alive(mark.glyph, scope.tint(&mark.ink), t);
-                grid.put(x, y, glyph, flicker.unwrap_or(ink), mark.ground);
+                let ink = flicker.filter(|_| !mark.is_steady).unwrap_or(ink);
+                grid.put(x, y, glyph, ink, mark.ground);
             }
         }
     }

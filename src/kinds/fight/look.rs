@@ -6,10 +6,11 @@ use crate::paint::{self, Cells};
 use crate::palette::Ink;
 use crate::screen::{Art, Foe, Mark, Tint};
 use crate::story::look::{COMMON, LEGENDARY, Loot, Manner, RARE, Trait, Variant};
+use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 
-/// The colours that a coat exchanges, each with its shadow and with another ink that counts as that shadow.
-/// A coat moves them all so many places on, so that two different colours still are.
+/// The colours that a coat exchanges, each with its shadow and with another ink that counts as that shadow,
+/// unless the foe has both. A coat moves them all so many places on, so that two different inks still are.
 const COLOURS: [[Ink; 3]; 7] = [
     [Ink::PINK, Ink::WINE, Ink::WINE],
     [Ink::GOLD, Ink::WOOD, Ink::WOOD],
@@ -45,7 +46,7 @@ const FALLS: usize = 2;
 const APART: usize = 3;
 
 /// Where an aura may be: between the pillars of the shipped arena, below its ceiling.
-const COLUMNS: RangeInclusive<i32> = 4..=12;
+const COLUMNS: RangeInclusive<i32> = 4..=11;
 const CEILING: i32 = 4;
 
 /// How many moments a gleam of the strongest aura lasts. Each makes the picture heavier, as all of it changes.
@@ -66,20 +67,10 @@ const DARK: [Ink; 7] = [
 /// one higher, so that it goes wherever the foe does.
 pub fn dress(foe: &Foe, variant: Variant) -> Foe {
     let mut foe = foe.clone();
-    let coat = |ink| coat(ink, variant.coat).1;
     // A name is never in a shadow, where it would be hard to read.
-    foe.ink = self::coat(foe.ink, variant.coat).0;
-    for art in foe.poses.iter_mut().chain(&mut foe.art) {
-        for ink in &mut art.flicker {
-            *ink = coat(*ink);
-        }
-        for mark in art.rows.iter_mut().flatten() {
-            mark.ground = coat(mark.ground);
-            if let Tint::Ink(ink) = &mut mark.ink {
-                *ink = coat(*ink);
-            }
-        }
-    }
+    foe.ink = colour(foe.ink).map_or(foe.ink, |at| moved(at, variant.coat)[0]);
+    let worn: BTreeSet<Ink> = inks(&mut foe).map(|ink| *ink).collect();
+    inks(&mut foe).for_each(|ink| *ink = recolour(*ink, variant.coat, &worn));
     for pose in &mut foe.poses {
         let more = grow(pose, variant.more, foe.ink);
         // What it brings into the room would hide it.
@@ -95,14 +86,43 @@ pub fn dress(foe: &Foe, variant: Variant) -> Foe {
     foe
 }
 
-/// What an ink becomes in a coat, in the light and as it was. The darkest inks and white stay.
-fn coat(ink: Ink, coat: usize) -> (Ink, Ink) {
-    let Some(at) = COLOURS.iter().position(|inks| inks.contains(&ink)) else {
-        return (ink, ink);
+/// All the inks of a foe and of what it brings, but for that of its name.
+fn inks(foe: &mut Foe) -> impl Iterator<Item = &mut Ink> {
+    let arts = foe.poses.iter_mut().chain(&mut foe.art);
+    arts.flat_map(|art| {
+        let marks = art.rows.iter_mut().flatten().flat_map(|mark| {
+            let ink = match &mut mark.ink {
+                Tint::Ink(ink) => Some(ink),
+                Tint::Slot(_) => None,
+            };
+            ink.into_iter().chain([&mut mark.ground])
+        });
+        art.flicker.iter_mut().chain(marks)
+    })
+}
+
+/// Which of the colours an ink is, or a shadow of. The darkest inks and white are none, and stay.
+fn colour(ink: Ink) -> Option<usize> {
+    COLOURS.iter().position(|inks| inks.contains(&ink))
+}
+
+/// The colour that takes the place of another in a coat.
+fn moved(at: usize, coat: usize) -> [Ink; 3] {
+    COLOURS[(at + coat + 1) % COLOURS.len()]
+}
+
+/// What an ink becomes in a coat, on a foe that has all of the `worn` ones.
+fn recolour(ink: Ink, coat: usize, worn: &BTreeSet<Ink>) -> Ink {
+    let Some(at) = colour(ink) else {
+        return ink;
     };
-    let [light, shadow, _] = COLOURS[(at + coat + 1) % COLOURS.len()];
-    let is_light = COLOURS[at][0] == ink;
-    (light, if is_light { light } else { shadow })
+    let ([light, shadow, _], to) = (COLOURS[at], moved(at, coat));
+    match ink {
+        _ if ink == light => to[0],
+        // Next to the shadow it counts as, it stays as it is, not to become the same.
+        _ if ink != shadow && worn.contains(&shadow) => ink,
+        _ => to[1],
+    }
 }
 
 /// Gives a pose what it has more, and tells in which cells of the screen that is.
@@ -111,6 +131,7 @@ fn grow(pose: &mut Art, more: Trait, own: Ink) -> Vec<(i32, i32)> {
         glyph,
         ink: Tint::Ink(ink),
         ground,
+        is_steady: true,
     };
     let nothing = mark(' ', Ink::BLACK, Ink::BLACK);
     let width = pose.size().0 + 2;
@@ -148,16 +169,15 @@ fn grow(pose: &mut Art, more: Trait, own: Ink) -> Vec<(i32, i32)> {
             (right + 1, y, mark(other.0, other.1, Ink::BLACK)),
         ]
     };
-    let horns = || {
-        let apart = usize::from(left == right);
-        let horn = |glyph, x| (x, top - 1, mark(glyph, Ink::CREAM, Ink::BLACK));
-        vec![horn('🭀', left - apart), horn('🭋', right + apart)]
-    };
     let more = match more {
         Trait::Crown => above('♖', Ink::GOLD),
         // As every flame, it trembles.
         Trait::Flame => above('⟁', Ink::PINK),
-        Trait::Horns => horns(),
+        Trait::Horns => {
+            let apart = usize::from(left == right);
+            let horn = |glyph, x| (x, top - 1, mark(glyph, Ink::CREAM, Ink::BLACK));
+            vec![horn('🭀', left - apart), horn('🭋', right + apart)]
+        }
         Trait::Wings => {
             let row = ends.get(1).copied().unwrap_or(ends[0]);
             beside(row, ('◥', own), ('◤', own))
@@ -174,21 +194,41 @@ fn grow(pose: &mut Art, more: Trait, own: Ink) -> Vec<(i32, i32)> {
             let behind = cells.filter(|&(x, y)| !is_there(&pose.rows[y][x]));
             let behind = behind.filter(|&(x, y)| is_there(&pose.rows[y][x - 1]));
             let shade = |(x, y): (usize, usize)| {
-                (x, y, mark(pose.rows[y][x - 1].glyph, Ink::DUSK, Ink::BLACK))
+                // In a shadow no eye blinks and no flame trembles.
+                let glyph = match pose.rows[y][x - 1].glyph {
+                    '◉' | '⟁' => '•',
+                    glyph => glyph,
+                };
+                (x, y, mark(glyph, Ink::DUSK, Ink::BLACK))
             };
             behind.map(shade).collect()
         }
         Trait::Scar => {
-            // Across a full cell, the nearest to the middle of the top.
             let cells = ends
                 .iter()
                 .flat_map(|&(y, ..)| (0..width).map(move |x| (x, y)));
-            let full = cells.filter(|&(x, y)| ['█', '▓', '▒'].contains(&pose.rows[y][x].glyph));
-            let nearest = full.min_by_key(|&(x, y)| (y, x.abs_diff(width / 2)));
-            match nearest.map(|(x, y)| (x, y, &pose.rows[y][x].ink)) {
-                Some((x, y, &Tint::Ink(ink))) => vec![(x, y, mark('/', Ink::WHITE, ink))],
-                _ => horns(),
-            }
+            let cells = cells.filter(|&(x, y)| is_there(&pose.rows[y][x]));
+            let is_eye = |x: usize, y: usize| ['◉', '•', '☠', '⚉'].contains(&pose.rows[y][x].glyph);
+            // Across a full cell, the nearest to the middle of the top. One that changes its ink has none to
+            // leave behind the scar.
+            let full = cells.clone().filter_map(|(x, y)| match pose.rows[y][x] {
+                Mark {
+                    glyph: '█' | '▓' | '▒',
+                    ink: Tint::Ink(ink),
+                    ..
+                } if pose.flicker.is_empty() => Some((x, y, ink)),
+                _ => None,
+            });
+            let full = full.min_by_key(|&(x, y, _)| (y, x.abs_diff(width / 2)));
+            // Else through the middle of the body, or beside a foe that is all eyes.
+            let middle = (top + low.0).div_ceil(2);
+            let body = cells.filter(|&(x, y)| !is_eye(x, y));
+            let body = body.min_by_key(|&(x, y)| y.abs_diff(middle) + x.abs_diff(width / 2));
+            let (x, y) = body.unwrap_or((left - 1, top));
+            let (x, y, ground) = full.unwrap_or((x, y, Ink::BLACK));
+            let is_light = [Ink::WHITE, Ink::CREAM, Ink::ICE].contains(&ground);
+            let ink = if is_light { Ink::BLACK } else { Ink::WHITE };
+            vec![(x, y, mark('/', ink, ground))]
         }
     };
     let corner = super::corner(pose);
@@ -256,6 +296,11 @@ pub fn aura(grid: &mut Grid, foe: &Cells, might: usize, t: usize) {
     let ink = [Ink::BLACK, Ink::WOOD, Ink::ICE, Ink::GOLD, shine][might];
 
     let mut light = |x, y, glyph| {
+        // Of the largest foes the traits are where the rays would be.
+        let is_foe = (left..=right).contains(&x) && y >= top;
+        if is_foe || !COLUMNS.contains(&x) {
+            return;
+        }
         // A glyph may have its two colours exchanged.
         let is_dark = |cell: Cell| DARK.contains(&cell.ink) && DARK.contains(&cell.ground);
         if grid.get(x, y).is_some_and(is_dark) {
@@ -274,10 +319,11 @@ pub fn aura(grid: &mut Grid, foe: &Cells, might: usize, t: usize) {
         }
     }
     // A cell further, where there is room.
+    let middle = (left + right) / 2;
     let left = (left - 2).max(*COLUMNS.start());
     let right = (right + 2).min(*COLUMNS.end());
     let high = (top - 2).max(CEILING);
-    let (middle, half) = ((left + right) / 2, (high + ALTAR) / 2);
+    let half = (high + ALTAR) / 2;
     let rays = [
         (left, high, '╲'),
         (right, high, '╱'),
@@ -349,11 +395,11 @@ mod tests {
     use crate::font::shape;
     use crate::kinds::tests::{party, profile, says};
     use crate::kinds::{Scene, check};
+    use crate::palette::NAMES;
     use crate::screen::Library;
     use crate::story::fight::tests::{TODAY, after};
     use crate::story::fight::{Chapter, Fight, fight};
     use crate::story::look::{COATS, Look};
-    use std::collections::BTreeSet;
     use std::sync::LazyLock;
 
     /// A week with a blow, a great one, a day of rest and one weak enough for an answer.
@@ -510,26 +556,140 @@ mod tests {
         }
     }
 
+    /// The inks of a foe in a coat, in the order of its cells.
+    fn dyed(foe: &Foe, coat: usize) -> Vec<Ink> {
+        let worn: BTreeSet<Ink> = inks(&mut foe.clone()).map(|ink| *ink).collect();
+        let dye = |ink: &mut Ink| recolour(*ink, coat, &worn);
+        inks(&mut foe.clone()).map(dye).collect()
+    }
+
+    /// One of one's own, with a cell of each of these inks on each of these grounds.
+    fn painted(inks: &str, grounds: &str) -> Foe {
+        let glyphs = "█".repeat(inks.len());
+        let text = format!(
+            "name = \"Own\"\nink = \"white\"\n[[pose]]\nglyphs = [\"{glyphs}\"]\n\
+             inks = [\"{inks}\"]\ngrounds = [\"{grounds}\"]\n"
+        );
+        let files = [("foes/own.toml".to_owned(), text)];
+        Library::parse(&files).unwrap().foes["own"].clone()
+    }
+
     #[test]
-    fn a_coat_changes_a_foe_but_not_what_is_apart_in_it() {
-        let inks = |foe: &Foe| -> BTreeSet<Ink> {
-            let marks = foe.poses.iter().flat_map(|pose| pose.rows.iter().flatten());
-            let ink = |mark: &Mark| match mark.ink {
-                Tint::Ink(ink) => ink,
-                Tint::Slot(_) => unreachable!("no foe has a slot"),
-            };
-            marks.filter(|mark| is_there(mark)).map(ink).collect()
+    fn a_coat_keeps_different_inks_different_and_changes_every_foe() {
+        let shipped = LIBRARY.foes.values().cloned();
+        // Each pair of inks, one on the other, which no shipped foe has to have.
+        let letters: Vec<char> = NAMES.iter().map(|name| name.1).collect();
+        let pairs = letters
+            .iter()
+            .flat_map(|a| letters.iter().map(move |b| (a, b)));
+        let pairs = pairs.map(|(a, b)| painted(&a.to_string(), &b.to_string()));
+        for foe in shipped.chain(pairs) {
+            let own: Vec<Ink> = inks(&mut foe.clone()).map(|ink| *ink).collect();
+            for coat in 0..COATS {
+                let dyed = dyed(&foe, coat);
+                for (a, was) in dyed.iter().zip(&own) {
+                    for (b, other) in dyed.iter().zip(&own) {
+                        assert_eq!(
+                            a == b,
+                            was == other,
+                            "{}, {coat}: {was:?}, {other:?}",
+                            foe.name
+                        );
+                    }
+                }
+            }
+        }
+        // All of them at once.
+        let mut every = painted("k", "k");
+        let mark = every.poses[0].rows[0][0].clone();
+        let mark = |name: &(&str, char)| Mark {
+            ink: Tint::Ink(Ink::letter(name.1).unwrap()),
+            ..mark.clone()
         };
+        every.poses[0].rows[0] = NAMES.iter().map(mark).collect();
+        for coat in 0..COATS {
+            let dyed: BTreeSet<Ink> = dyed(&every, coat).into_iter().collect();
+            assert_eq!(dyed.len(), NAMES.len(), "{coat}");
+        }
         for foe in LIBRARY.foes.values() {
-            let mut seen = vec![inks(foe)];
+            let coats: BTreeSet<Vec<Ink>> = (0..COATS).map(|coat| dyed(foe, coat)).collect();
+            assert_eq!(coats.len(), COATS, "{}", foe.name);
+            assert!(!coats.contains(&inks(&mut foe.clone()).map(|ink| *ink).collect::<Vec<_>>()));
             for number in 0..COATS {
-                let own = inks(foe).into_iter().map(|ink| coat(ink, number).1);
-                let own: BTreeSet<Ink> = own.collect();
-                assert_eq!(own.len(), seen[0].len(), "{}, {number}", foe.name);
-                assert!(!seen.contains(&own), "{}, {number}", foe.name);
-                seen.push(own);
-                let name = coat(foe.ink, number).0;
+                let variant = Variant {
+                    coat: number,
+                    more: Trait::Crown,
+                    manner: Manner::Leaps,
+                };
+                let name = dress(foe, variant).ink;
                 assert!(COLOURS.iter().any(|inks| inks[0] == name), "{}", foe.name);
+            }
+        }
+    }
+
+    #[test]
+    fn a_trait_keeps_its_ink_on_a_foe_that_flickers() {
+        let mut foe = painted("rrr", "kkk");
+        foe.poses[0].flicker = vec![Ink::PINK, Ink::WINE];
+        for (more, glyph, inks) in [
+            (Trait::Crown, '♖', &[Ink::GOLD][..]),
+            (Trait::Arms, '⛨', &[Ink::BLUE]),
+            (Trait::Shadow, '█', &[Ink::DUSK]),
+            (Trait::Scar, '/', &[Ink::WHITE]),
+            (Trait::Flame, '⟁', &[Ink::GOLD, Ink::PINK]),
+        ] {
+            let variant = Variant {
+                coat: 0,
+                more,
+                manner: Manner::Leaps,
+            };
+            let look = Look {
+                variant: Some(variant),
+                ..Look::default()
+            };
+            let pose = &dress(&foe, variant).poses[0];
+            let (left, top) = super::super::corner(pose);
+            let mut cells = (0..2).flat_map(|y| (0..5).map(move |x| (x, y)));
+            let (x, y) = cells
+                .find(|&(x, y)| {
+                    let mark = &pose.rows[y as usize][x as usize];
+                    mark.is_steady && mark.glyph == glyph
+                })
+                .unwrap();
+            let frames = drawn(&foe, 36, look).1.frames;
+            // The first day has no blow before its middle.
+            let seen = frames[..4]
+                .iter()
+                .map(|grid| grid.get(left + x, top + y).unwrap().ink);
+            assert!(seen.into_iter().all(|ink| inks.contains(&ink)), "{more:?}");
+        }
+    }
+
+    #[test]
+    fn a_scar_is_seen_on_every_foe() {
+        let light = ["W", "y", "e"].map(|ink| painted(ink, "k"));
+        for foe in foes().into_iter().chain(light) {
+            for coat in 0..COATS {
+                let variant = Variant {
+                    coat,
+                    more: Trait::Scar,
+                    manner: Manner::Leaps,
+                };
+                for pose in dress(&foe, variant).poses {
+                    let marks: Vec<&Mark> = pose.rows.iter().flatten().collect();
+                    let scars: Vec<_> = marks
+                        .iter()
+                        .filter(|mark| mark.is_steady && mark.glyph == '/')
+                        .collect();
+                    assert_eq!(scars.len(), 1, "{}", foe.name);
+                    let ground = scars[0].ground;
+                    let ink = if [Ink::WHITE, Ink::CREAM, Ink::ICE].contains(&ground) {
+                        Ink::BLACK
+                    } else {
+                        Ink::WHITE
+                    };
+                    assert_eq!(scars[0].ink, Tint::Ink(ink), "{}, {ground:?}", foe.name);
+                }
             }
         }
     }
@@ -551,7 +711,7 @@ mod tests {
                     let lit = all.filter(|&(x, y)| grid.get(x, y) != Grid::new().get(x, y));
                     let lit: Vec<(i32, i32)> = lit.collect();
                     for (x, y) in &lit {
-                        assert!((4..=12).contains(x) && (4..=9).contains(y), "{x}, {y}");
+                        assert!((4..=11).contains(x) && (4..=9).contains(y), "{x}, {y}");
                         assert!(!cells.contains(&(*x, *y)), "{}: {x}, {y}", foe.name);
                     }
                     lit.len()

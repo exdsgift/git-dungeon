@@ -37,8 +37,7 @@ pub struct Variant {
     pub manner: Manner,
 }
 
-/// Something small that a foe has more. Those in the even places are rarer, as the plain foe takes most
-/// of their turns.
+/// Something small that a foe has more.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Trait {
     Crown,
@@ -93,9 +92,9 @@ impl Look {
         // Two games in a row never both have the plain foe, nor both a victory without loot; and of the
         // two, one game has at most one, so there is always something to find.
         let variant = (!chance.is_usual(0, 0)).then(|| Variant {
-            coat: chance.one_of(1, COATS),
-            more: Trait::ALL[chance.one_of(2, Trait::ALL.len())],
-            manner: Manner::ALL[chance.one_of(3, Manner::ALL.len())],
+            coat: chance.coat(1),
+            more: Trait::ALL[chance.any(2, Trait::ALL.len())],
+            manner: Manner::ALL[chance.any(3, Manner::ALL.len())],
         });
         let pieces = match chapter {
             Chapter::Triumph => 3,
@@ -123,11 +122,21 @@ impl Chance {
         self.turn % 2 == side && noise(self.seed, draw) < 2. / 3.
     }
 
+    /// Any of `count` options, as likely as the others.
+    fn any(&self, draw: u32, count: usize) -> usize {
+        (noise(self.seed, draw) * count as f64) as usize
+    }
+
+    /// The coat of a variant, never that of the turn before: each turn out of three has its own coats. Out of
+    /// two it would not do, as the plain foe takes even turns alone, and some coats would be rarer.
+    fn coat(&self, draw: u32) -> usize {
+        3 * self.any(draw, COATS / 3) + (self.turn % 3) as usize
+    }
+
     /// One of `count` options, an even number. The even turns have half of them and the odd ones the other
     /// half, so that it is never that of the turn before, whichever day that was.
     fn one_of(&self, draw: u32, count: usize) -> usize {
-        let half = (noise(self.seed, draw) * (count / 2) as f64) as usize;
-        2 * half + (self.turn % 2) as usize
+        2 * self.any(draw, count / 2) + (self.turn % 2) as usize
     }
 
     /// So many pieces, all different. Only the first may be legendary: one is enough for an altar.
@@ -194,7 +203,7 @@ mod tests {
     }
 
     #[test]
-    fn no_draw_is_that_of_the_turn_before() {
+    fn no_look_is_that_of_the_turn_before() {
         for chapter in [Chapter::Triumph, Chapter::Victory] {
             let looks: Vec<Look> = looks(0, chapter).collect();
             for (turn, pair) in looks.windows(2).enumerate() {
@@ -202,8 +211,6 @@ mod tests {
                 assert!(one.variant.is_some() || next.variant.is_some(), "{turn}");
                 if let (Some(one), Some(next)) = (one.variant, next.variant) {
                     assert_ne!(one.coat, next.coat, "{turn}");
-                    assert_ne!(one.more, next.more, "{turn}");
-                    assert_ne!(one.manner, next.manner, "{turn}");
                 }
                 assert!(one.loot.len() + next.loot.len() > 0, "{turn}");
                 assert!(
@@ -222,16 +229,31 @@ mod tests {
     }
 
     #[test]
-    fn the_plain_foe_is_the_most_frequent_and_every_other_one_comes() {
+    fn the_plain_foe_is_the_most_frequent_and_every_variant_comes_as_often() {
         let mut seen: BTreeMap<Option<Variant>, usize> = BTreeMap::new();
         for look in looks(0, Chapter::Victory) {
             *seen.entry(look.variant).or_default() += 1;
         }
         let plain = seen.remove(&None).unwrap();
         assert!((share(plain) - 1. / 3.).abs() < 0.02, "{plain}");
-        assert!(seen.values().all(|&count| count * 5 < plain));
-        // All that a turn may have together: half of the coats, of the traits and of the manners.
-        assert_eq!(seen.len(), 2 * (COATS / 2) * 4 * 2);
+        assert_eq!(seen.len(), COATS * Trait::ALL.len() * Manner::ALL.len());
+        // How often each option comes, of all the variants.
+        let shares = |option: fn(&Variant) -> usize, count: usize| {
+            let mut found = vec![0; count];
+            for (variant, times) in &seen {
+                found[option(variant.as_ref().unwrap())] += times;
+            }
+            let variants = seen.values().sum::<usize>() as f64;
+            for times in found {
+                assert!(
+                    (times as f64 / variants * count as f64 - 1.).abs() < 0.1,
+                    "{times}"
+                );
+            }
+        };
+        shares(|variant| variant.coat, COATS);
+        shares(|variant| variant.more as usize, Trait::ALL.len());
+        shares(|variant| variant.manner as usize, Manner::ALL.len());
     }
 
     #[test]

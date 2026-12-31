@@ -183,7 +183,7 @@ impl Stage<'_> {
         }
         // A blow puts the aura out for a moment, so that all of it is seen, and its number.
         if !is_hit && !(turn.is_critical && UP.contains(&hour)) {
-            self.aura(grid, t);
+            self.aura(grid, self.pose(t), t);
         }
         if manner == Some(Manner::Sheds) {
             look::sheds(grid, HEART, self.foe.ink, age);
@@ -209,9 +209,9 @@ impl Stage<'_> {
         }
     }
 
-    /// The aura of the foe that stands on the altar.
-    fn aura(&self, grid: &mut Grid, t: usize) {
-        let cells = self.pieces(self.pose(t)).into_iter();
+    /// The aura of the foe that stands on the altar in a pose.
+    fn aura(&self, grid: &mut Grid, pose: &Art, t: usize) {
+        let cells = self.pieces(pose).into_iter();
         let cells = cells.map(|(x, y, ..)| (x, y)).collect();
         look::aura(grid, &cells, self.fight.look.might, t);
     }
@@ -236,7 +236,7 @@ impl Stage<'_> {
             Chapter::Retreat | Chapter::Rest => {
                 self.name(grid, self.foe.ink, t);
                 self.stand(grid, self.pose(t), (0, 0), t);
-                self.aura(grid, t);
+                self.aura(grid, self.pose(t), t);
                 word(grid, "Retreat", Ink::CREAM);
                 |i, after| (STAND[i] - after.saturating_sub(2) as i32 / 3, FLOOR)
             }
@@ -323,9 +323,10 @@ impl Stage<'_> {
         self.name(&mut grid, Ink::ASH, t);
         let pose = sleeping(&self.foe.poses[0], |ink| ink.clone());
         self.stand(&mut grid, &pose, (0, 0), t);
-        self.aura(&mut grid, t);
+        self.aura(&mut grid, &pose, t);
         // Beside its head, whatever its width.
-        let beside = corner(&pose).0 + pose.size().0 as i32;
+        let columns = self.pieces(&pose).into_iter().map(|(x, ..)| x + 1);
+        let beside = columns.max().unwrap_or(HEART.0);
         snore(&mut grid, (beside, 6), t);
         for (i, &(glyph, ink)) in self.party.iter().enumerate() {
             let step = super::steps(t, i, 3, i * 5);
@@ -346,6 +347,7 @@ fn corner(pose: &Art) -> (i32, i32) {
 /// A pose all in one light, as at a great blow.
 fn white(pose: &Art) -> Art {
     let mut pose = pose.clone();
+    pose.flicker.clear();
     for mark in pose.rows.iter_mut().flatten() {
         mark.ink = Tint::Ink(Ink::WHITE);
     }
