@@ -2,6 +2,7 @@
 
 pub mod chart;
 mod common;
+mod encounter;
 pub mod fight;
 pub mod list;
 pub mod place;

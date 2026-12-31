@@ -12,6 +12,7 @@ mod config;
 mod data;
 mod dig;
 mod encode;
+mod encounter;
 mod font;
 mod game;
 mod grid;

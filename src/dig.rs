@@ -1,5 +1,6 @@
 //! Rooms that nobody drew: each seed digs one of its own, out of numbers alone.
 
+use crate::encounter::{Encounter, fits, meet};
 use crate::noise::noise;
 use crate::palette::Ink;
 use crate::screen::{Art, Common, Letter, Map, Mark, Place, Room, Thing, Tint};
@@ -132,6 +133,14 @@ pub fn room(seed: i64) -> Option<Room> {
     tries(seed).take(TRIES).flatten().next()
 }
 
+/// A room of the same kind with an encounter in it; `None` if no try has space for that.
+pub fn room_with(encounter: Encounter, seed: i64) -> Option<Room> {
+    let rooms = tries(seed).take(TRIES).flatten();
+    rooms
+        .filter_map(|room| meet(&room, encounter, seed, true))
+        .next()
+}
+
 /// The tries of a seed, each with the room it made if that is a good one. They have the shape and the
 /// theme in common, or the shapes that are easy to dig would be seen more than the others.
 fn tries(seed: i64) -> impl Iterator<Item = Option<Room>> {
@@ -230,6 +239,7 @@ fn dig(shape: Shape, theme: &Theme, dice: &mut Dice) -> Option<Room> {
         place,
         path: way,
         chest,
+        meeting: None,
     })
 }
 
@@ -777,7 +787,7 @@ pub fn check(room: &Room) -> Result<(), String> {
         take("a skull is", (x, y))?;
         take("a skull is", (x, y + 1))?;
     }
-    Ok(())
+    fits(room)
 }
 
 #[cfg(test)]

@@ -4,6 +4,7 @@ mod check;
 mod raw;
 mod read;
 
+use crate::encounter::Meeting;
 use crate::palette::Ink;
 pub use check::{Check, parse};
 pub(crate) use raw::table_only;
@@ -301,6 +302,8 @@ pub struct Room {
     /// The points the party walks between.
     pub path: Vec<(i32, i32)>,
     pub chest: (i32, i32),
+    /// What the party meets there in this game. No file says it.
+    pub meeting: Option<Meeting>,
 }
 
 /// The first screen, drawn on a map as a place is.
@@ -596,6 +599,21 @@ impl Map {
     /// The cells where the map says `letter` itself, row by row: the spots of its figures.
     pub fn spots(&self, letter: Letter) -> Vec<(i32, i32)> {
         self.places(|&(on_top, _)| on_top == letter)
+    }
+
+    /// Digs or fills a cell: whatever stood on it goes.
+    pub fn put(&mut self, x: i32, y: i32, letter: Letter) {
+        if (1..=MAP).contains(&x) && (1..=MAP).contains(&y) {
+            self.cells[((y - 1) * MAP + x - 1) as usize] = (letter, letter);
+        }
+    }
+
+    /// Takes away what stands on a cell.
+    pub fn bare(&mut self, x: i32, y: i32) {
+        if (1..=MAP).contains(&x) && (1..=MAP).contains(&y) {
+            let cell = &mut self.cells[((y - 1) * MAP + x - 1) as usize];
+            cell.0 = cell.1;
+        }
     }
 
     fn places(&self, wanted: impl Fn(&(Letter, Letter)) -> bool) -> Vec<(i32, i32)> {
