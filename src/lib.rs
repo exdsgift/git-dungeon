@@ -27,6 +27,8 @@ mod screen;
 mod show;
 mod slots;
 mod story;
+#[cfg(test)]
+mod year;
 
 pub use collect::{CollectError, collect};
 pub use config::{Config, GIF_FILE, Picture};

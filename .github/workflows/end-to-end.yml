@@ -2,7 +2,7 @@ name: End to end
 
 # Build git-dungeon from this checkout, read the repository owner's real profile
 # through GitHub's API, draw a game a turn from that one reading, weigh every screen
-# there is and some games, and attach the pictures. Nothing is committed. The Action's
+# there is and some games, play a year of invented profiles, and attach the pictures. Nothing is committed. The Action's
 # own download path is proved by the release workflow instead, against each new release.
 on:
   pull_request:
@@ -49,5 +49,15 @@ jobs:
           # Cargo is content with a name that finds no test, or fewer than there were.
           if ! grep -q '^test result: ok. 8 passed' weights.txt; then
             echo "show::tests::weight has not the 8 tests it had" >&2
+            exit 1
+          fi
+      # CI plays some days of it. The log says how many different games a month has.
+      - name: Play a year of every invented profile
+        shell: bash
+        run: |
+          cargo +stable test --locked --release --lib -- --ignored --nocapture \
+            year::whole | tee year.txt
+          if ! grep -q '^test result: ok. 8 passed' year.txt; then
+            echo "year::whole has not the 8 tests it had" >&2
             exit 1
           fi

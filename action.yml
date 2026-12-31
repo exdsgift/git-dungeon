@@ -38,6 +38,14 @@ inputs:
       built-in one reaches only this repository, for this job.
     default: ${{ github.token }}
 
+outputs:
+  old:
+    description:
+      Whether the game had to be drawn from a profile read more than 7 days ago, as
+      GitHub could not be read; true or false. The Action does not fail for it, so
+      that the picture can be published first; the last step of the workflow should.
+    value: ${{ steps.game.outputs.old }}
+
 runs:
   using: composite
   steps:
@@ -116,6 +124,7 @@ runs:
         esac
         echo "$install_dir/git-dungeon-$version-$target" >> "$GITHUB_PATH"
     - name: Read the profile and draw the game of this turn
+      id: game
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.token }}
@@ -132,6 +141,20 @@ runs:
         report=$(git-dungeon "$DUNGEON_LOGIN" --output-dir "$DUNGEON_OUTPUT_DIR" \
           --turn "$DUNGEON_TURN" "${options[@]}")
         echo "$report" | tee -a "$GITHUB_STEP_SUMMARY"
+        # A note is a quote in the report: its kind, then its text in one line. CAUTION is for
+        # a profile read too long ago.
+        old=false
+        while IFS= read -r line; do
+          case "$line" in
+            "> [!CAUTION]") old=true ;;
+            "> [!"*) ;;
+            "> "*)
+              note=${line#"> "}
+              echo "::warning title=git-dungeon could not read everything::${note//"%"/%25}"
+              ;;
+          esac
+        done <<< "$report"
+        echo "old=$old" >> "$GITHUB_OUTPUT"
         # Nothing to show is no failure, but it leaves the profile without a new picture.
         # The report has a line for each one drawn; the folder may hold older ones.
         if ! grep -q '^- `' <<< "$report"; then
