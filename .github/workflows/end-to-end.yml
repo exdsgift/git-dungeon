@@ -47,8 +47,8 @@ jobs:
           cargo +stable test --locked --release --lib -- --ignored --nocapture \
             show::tests::weight | tee weights.txt
           # Cargo is content with a name that finds no test, or fewer than there were.
-          if ! grep -q '^test result: ok. 8 passed' weights.txt; then
-            echo "show::tests::weight has not the 8 tests it had" >&2
+          if ! grep -q '^test result: ok. 9 passed' weights.txt; then
+            echo "show::tests::weight has not the 9 tests it had" >&2
             exit 1
           fi
       # CI plays some days of it. The log says how many different games a month has.

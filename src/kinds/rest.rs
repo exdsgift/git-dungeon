@@ -54,16 +54,16 @@ pub fn draw(rest: Rest, stage: &Stage, foe: &Foe, party: &[(char, Ink)], scope: 
     let frames = (0..LOOP).map(|t| {
         let mut grid = Grid::new();
         match rest {
-            Rest::Camp => sky(&mut grid, 1, 4, t),
+            Rest::Camp => sky(&mut grid, 1, 4, 12, t),
             Rest::Lake => {
-                sky(&mut grid, 2, 6, t);
+                sky(&mut grid, 2, 6, 18, t);
                 lake(&mut grid, t);
             }
             // The clouds hide the stars.
             Rest::Snow => {}
-            Rest::Night => sky(&mut grid, 4, 7, t),
+            Rest::Night => sky(&mut grid, 4, 7, 21, t),
             Rest::Dawn => dawn(&mut grid, t),
-            Rest::Meadow => sky(&mut grid, 6, 6, t),
+            Rest::Meadow => sky(&mut grid, 6, 6, 18, t),
         }
         super::common(&mut grid, &stage.common, scope, t);
         match rest {
@@ -102,9 +102,9 @@ fn air(grid: &mut Grid, x: i32, y: i32, glyph: char, ink: Ink) {
     }
 }
 
-/// Stars in the first rows. Now and then one of them twinkles.
-fn sky(grid: &mut Grid, seed: i64, rows: i32, t: usize) {
-    for star in 0..rows * 3 {
+/// So many stars in the first rows, each always in its place. Now and then one of them twinkles.
+fn sky(grid: &mut Grid, seed: i64, rows: i32, stars: i32, t: usize) {
+    for star in 0..stars {
         // Each is five columns from the one before, so that they spread over the whole sky.
         let x = 1 + (star * 5 + star / 14 + seed as i32 * 3) % 14;
         let y = 1 + (paint::chance(seed, 0, star % 16, star / 16) * f64::from(rows)) as i32;
@@ -286,35 +286,50 @@ fn snow(grid: &mut Grid, party: &[(char, Ink)], t: usize) {
         let look = [('•', Ink::STONE), ('∘', Ink::STONE), ('∘', Ink::ASH)][age / 8];
         air(grid, x, y, look.0, look.1);
     }
-    let (middle, done) = (6, t >= 40);
-    // First a ball that is rolled from the left and grows, then its head, then its hat.
+    let middle = 6;
+    // First a ball that is rolled from the left and grows, and at the end what is left of it melts.
     match t {
         ..18 => {
-            let x = 2 + t as i32 / 4;
             let ball = ['∙', '•', '•', '⬓', '⬓'][t / 4];
-            grid.put(x, 12, ball, Ink::WHITE, Ink::BLACK);
+            grid.put(2 + t as i32 / 4, 12, ball, Ink::WHITE, Ink::BLACK);
         }
-        _ => grid.say(middle - 1, 12, "🭅█🭐", Ink::WHITE, Ink::BLACK),
+        18..65 => grid.say(middle - 1, 12, "🭅█🭐", Ink::WHITE, Ink::BLACK),
+        65..69 => grid.say(middle - 1, 12, "🭈⬓🬽", Ink::WHITE, Ink::BLACK),
+        _ => grid.put(middle, 12, '∙', Ink::WHITE, Ink::BLACK),
     }
-    if t >= 28 {
-        grid.put(middle, 11, '⚉', Ink::WHITE, Ink::BLACK);
-    } else if t >= 22 {
-        grid.put(middle, 11, '•', Ink::WHITE, Ink::BLACK);
+    match t {
+        22..28 | 60..63 => grid.put(middle, 11, '•', Ink::WHITE, Ink::BLACK),
+        28..60 => grid.put(middle, 11, '⚉', Ink::WHITE, Ink::BLACK),
+        _ => {}
     }
-    if t >= 38 {
-        grid.put(middle, 10, '⊥', Ink::WINE, Ink::BLACK);
-    } else if t >= 34 {
-        grid.put(middle, 9, '⊥', Ink::WINE, Ink::BLACK);
+    match t {
+        34..38 => grid.put(middle, 9, '⊥', Ink::WINE, Ink::BLACK),
+        38..60 => grid.put(middle, 10, '⊥', Ink::WINE, Ink::BLACK),
+        // The wind takes the hat.
+        60.. => {
+            let flies = t as i32 - 60;
+            air(grid, middle + flies, 9 - flies, '⊥', Ink::WINE);
+        }
+        _ => {}
     }
-    for (who, x) in [(0, 4), (1, 8), (2, 2)] {
+    let leaves = t.saturating_sub(60) as i32 / 3;
+    for who in 0..3 {
         let x = match who {
-            // The hero rolls the ball, and starts from where it does.
+            // The hero rolls the ball, and at the end goes back to where it starts.
             0 if t < 18 => 1 + t as i32 / 4,
-            2 if t < 18 => 0,
-            _ => x,
+            0 => (4 - leaves).max(1),
+            1 => 8,
+            // The last one comes when the ball is made, and is the first to go.
+            _ if t < 18 => t.saturating_sub(12) as i32 / 3,
+            _ => 2 - leaves,
         };
-        let up = if done && t < 62 { hop(t, who) } else { 0 };
-        let step = if who == 0 && t < 18 {
+        let up = if (40..58).contains(&t) {
+            hop(t, who)
+        } else {
+            0
+        };
+        let walks = who != 1 && !(18..60).contains(&t);
+        let step = if walks {
             t / 2 % 2 == 0
         } else {
             super::steps(t, who, 3, who * 5)
@@ -407,7 +422,8 @@ fn sun(t: usize) -> i32 {
 fn dawn(grid: &mut Grid, t: usize) {
     const SEA: i32 = 10;
     let high = sun(t);
-    sky(grid, 5, 5 - high / 2, t);
+    // The higher it is, the fewer stars are left.
+    sky(grid, 5, 5, 15 - high * 3 / 2, t);
     // The light over the sea, the wider the higher the sun is.
     for (row, ink) in (0..high / 2).zip([Ink::WINE, Ink::MAUVE, Ink::DUSK]) {
         for x in 8 + row..=14 {
@@ -583,6 +599,21 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn the_stars_go_out_before_the_sun_but_never_move() {
+        let lit = |stars| {
+            let mut grid = Grid::new();
+            sky(&mut grid, 5, 5, stars, 0);
+            let cells = (0..SIDE).flat_map(|x| (0..SIDE).map(move |y| (x, y)));
+            let black = Grid::new().get(0, 0);
+            cells
+                .filter(|&(x, y)| grid.get(x, y) != black)
+                .collect::<paint::Cells>()
+        };
+        assert!(lit(6).len() < lit(15).len());
+        assert!((6..15).all(|stars| lit(stars).is_subset(&lit(stars + 1))));
     }
 
     #[test]

@@ -82,14 +82,14 @@ pub fn fight(days: &[Day], collected: &str, merged: &[u32]) -> Fight {
     let life = total(&week).max(typical.div_ceil(5)).max(1);
     let best = (0..week.len()).max_by_key(|&day| (week[day], Reverse(day)));
     let champion = (0..merged.len()).max_by_key(|&agent| (merged[agent], Reverse(agent)));
-    let monday = today(collected) - 7;
+    let first = today(collected) - 7;
 
     let mut left = life;
     let turns = std::array::from_fn(|day| {
         let blow = week[day];
         left -= u64::from(blow);
         let someone = |draw| {
-            let chance = noise(monday + day as i64, draw);
+            let chance = noise(first + day as i64, draw);
             (chance * (merged.len() + 1) as f64) as usize
         };
         let is_critical = blow > 0 && best == Some(day);
@@ -98,8 +98,8 @@ pub fn fight(days: &[Day], collected: &str, merged: &[u32]) -> Fight {
             _ if !is_critical => Some(someone(3)),
             champion => Some(champion.map_or(0, |agent| agent + 1)),
         };
-        // An empty day is a rest, and nothing bad happens.
-        let is_weak = blow > 0 && u64::from(blow) * 14 < typical;
+        // An empty day is a rest, and nothing bad happens; nor can a foe that has fallen answer.
+        let is_weak = blow > 0 && left > 0 && u64::from(blow) * 14 < typical;
         Turn {
             blow,
             life: left,
@@ -318,6 +318,10 @@ pub mod tests {
         assert_eq!(answers, [false, true, true, false, false, false, false]);
         let strikes = turns.map(|turn| turn.striker.is_some());
         assert_eq!(strikes, [false, true, true, true, true, false, true]);
+        // The blow that ends the fight has no answer, however weak.
+        let turns = told(&after(70, [60, 0, 0, 0, 0, 0, 1])).turns;
+        assert_eq!((turns[6].blow, turns[6].life), (1, 0));
+        assert!(turns.iter().all(|turn| turn.staggers.is_none()));
         // Without a typical week no day is weak.
         let turns = told(&after(0, [1; 7])).turns;
         assert!(turns.iter().all(|turn| turn.staggers.is_none()));

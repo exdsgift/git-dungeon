@@ -57,8 +57,8 @@ All notable changes to git-dungeon are recorded here, following
 
 - What your week was like decides how the fight ends. Beside your usual week, the middle one
   of the eight before, it is a triumph from one and a half times on, a retreat below two
-  fifths and a rest below one fifth; else it is a victory, also if you are new or back from
-  a pause. Nobody falls, and an empty day costs nothing.
+  fifths and a rest below one fifth; else it is a victory, also if you are new or did
+  nothing in most of those eight. Nobody falls, and an empty day costs nothing.
 - The party is in the fight, where the menu was: you and your first two agents. On each day
   with contributions one of you strikes, and the best day is a larger blow, by the agent with
   the most pull requests merged. On a weak day the foe answers, and somebody staggers for a

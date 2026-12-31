@@ -200,7 +200,7 @@ strikes with its contributions, the best one hardest. How it ends is a matter of
 | Your week, beside your usual one | What happens                                                             |
 | -------------------------------- | ------------------------------------------------------------------------ |
 | Half as much again, or more      | **Triumph.** The foe bursts, and leaves something on the altar           |
-| About the same                   | **Victory.** The foe falls. So it does if you are new, or back from a pause |
+| About the same                   | **Victory.** The foe falls. So it does if you are new, or did nothing in most of the eight weeks before |
 | Less than two fifths             | **Retreat.** The foe stands, and everybody leaves in one piece           |
 | Less than a fifth, or nothing    | **Rest.** No fight: a camp, a lake, snow, a night's sleep, the dawn or a meadow, another one in each game |
 

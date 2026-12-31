@@ -294,7 +294,9 @@ impl Stage<'_> {
         for one in &self.foe.art {
             art(&mut grid, one, (0, 0), self.scope, t);
         }
-        snore(&mut grid, (10, 6), t);
+        // Beside its head, whatever its width.
+        let beside = corner(&pose).0 + pose.size().0 as i32;
+        snore(&mut grid, (beside, 6), t);
         for (i, &(glyph, ink)) in self.party.iter().enumerate() {
             let step = super::steps(t, i, 3, i * 5);
             paint::creature(&mut grid, STAND[i], FLOOR, glyph, ink, step);
@@ -564,6 +566,23 @@ mod tests {
                 assert!((0..3).all(|who| stands(grid, who, STAND[who], 12)), "{t}");
             }
             assert!(says(&frames[0], 10, 6, "z", Ink::STONE));
+        }
+    }
+
+    #[test]
+    fn the_breath_of_a_foe_does_not_cover_it() {
+        for (name, foe) in Library::load(None).unwrap().foes {
+            let (_, Scene { frames }) = told(&name, 0, [0; 7], 2);
+            let (left, top) = corner(&foe.poses[0]);
+            let breath = ['z', 'Z'].map(|c| shape(c).unwrap().index);
+            for (t, grid) in frames.iter().enumerate() {
+                for (y, row) in (top..).zip(&foe.poses[0].rows) {
+                    for (x, _) in (left..).zip(row) {
+                        let glyph = grid.get(x, y).unwrap().glyph;
+                        assert!(!breath.contains(&glyph), "{name}, {t}: {x}, {y}");
+                    }
+                }
+            }
         }
     }
 
