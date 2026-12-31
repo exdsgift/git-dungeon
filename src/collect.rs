@@ -14,7 +14,8 @@ use std::error::Error;
 use std::fmt;
 use std::io::ErrorKind;
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Why a profile could not be read.
 #[derive(Debug)]
@@ -72,6 +73,10 @@ const SECONDS_PER_DAY: u64 = 86_400;
 const PROJECTS: usize = 6;
 /// The days whose commits tell what a person works on.
 const LATELY: i64 = 90;
+/// The seconds before the second try and before the third.
+const WAITS: [u64; 2] = [5, 15];
+/// How `gh` exits when it has no token to ask with.
+const NO_TOKEN: i32 = 4;
 
 /// The account, its calendar and the repositories it committed to since a day.
 const PROFILE: &str = "query($login: String!, $from: DateTime!) { user(login: $login) { \
@@ -132,23 +137,86 @@ pub fn collect(login: &str, projects: &[String]) -> Result<Snapshot, CollectErro
     })
 }
 
-/// Asks `gh` one query about an account or a project.
+/// Asks `gh` one query about an account or a project, and again if the trouble may pass.
 fn ask(about: &str, query: &str, fields: &[(&str, &str)]) -> Result<Value, CollectError> {
+    let wait = |seconds| thread::sleep(Duration::from_secs(seconds));
+    insist(|| ask_once(about, query, fields), wait)
+}
+
+/// Why a question had no answer, and whether that may pass in a few seconds.
+type Trouble = (CollectError, bool);
+
+/// Tries up to three times, as long as the trouble may pass, and says so each time.
+fn insist<T>(
+    mut attempt: impl FnMut() -> Result<T, Trouble>,
+    mut wait: impl FnMut(u64),
+) -> Result<T, CollectError> {
+    for seconds in WAITS {
+        match attempt() {
+            Err((error, true)) => {
+                // What gh says may take more lines than one.
+                let error = error.to_string().replace('\n', " ");
+                eprintln!("{error}; trying again in {seconds} s");
+                wait(seconds);
+            }
+            ended => return ended.map_err(|(error, _)| error),
+        }
+    }
+    attempt().map_err(|(error, _)| error)
+}
+
+/// Asks `gh` one query, once.
+fn ask_once(about: &str, query: &str, fields: &[(&str, &str)]) -> Result<Value, Trouble> {
     let mut command = Command::new("gh");
     // -f sends every value as a string; -F would turn a numeric login into a number.
     command.args(["api", "graphql", "-f", &format!("query={query}")]);
     for (name, value) in fields {
         command.args(["-f", &format!("{name}={value}")]);
     }
-    let output = command.output().map_err(|error| match error.kind() {
-        ErrorKind::NotFound => CollectError::GhMissing,
-        _ => CollectError::GhFailed {
-            about: about.to_owned(),
-            message: error.to_string(),
-        },
+    let output = command.output().map_err(|error| {
+        let error = match error.kind() {
+            ErrorKind::NotFound => CollectError::GhMissing,
+            _ => CollectError::GhFailed {
+                about: about.to_owned(),
+                message: error.to_string(),
+            },
+        };
+        (error, false)
     })?;
     let ok = output.status.success();
-    answer(about, query, ok, &output.stdout, &output.stderr)
+    let may_pass = output.status.code() != Some(NO_TOKEN) && passes(&output.stdout, &output.stderr);
+    answer(about, query, ok, &output.stdout, &output.stderr).map_err(|error| (error, may_pass))
+}
+
+/// Whether what `gh` printed for a query that failed tells of a trouble that may pass. In doubt it
+/// may: a try too many costs seconds, one too few the picture of the day.
+fn passes(stdout: &[u8], stderr: &[u8]) -> bool {
+    let said = String::from_utf8_lossy(stderr);
+    if said.contains("rate limit") {
+        return false;
+    }
+    // gh ends with "HTTP 502" what GitHub refused before it read the query.
+    let status = said.rsplit_once("HTTP ").map(|(_, status)| status);
+    if let Some(status) = status.filter(|status| status.starts_with(|c: char| c.is_ascii_digit())) {
+        return status.starts_with('5');
+    }
+    let Ok(response) = serde_json::from_slice::<Value>(stdout) else {
+        return true;
+    };
+    // What GitHub could not do for reasons of its own has no type, or one that is not of these.
+    let asked_wrong = |error: &Value| {
+        let kind = error["type"].as_str().unwrap_or_default();
+        [
+            "NOT_FOUND",
+            "FORBIDDEN",
+            "INSUFFICIENT_SCOPES",
+            "RATE_LIMITED",
+        ]
+        .contains(&kind)
+            || error["extensions"]["code"].is_string()
+    };
+    let errors = response["errors"].as_array();
+    errors.is_some_and(|errors| !errors.iter().any(asked_wrong))
 }
 
 /// What `gh` printed for a query: an answer, or why there is none.
@@ -752,6 +820,98 @@ mod tests {
                 told(query, &forbidden.to_string()),
                 format!("{start}gh: {words}")
             );
+        }
+    }
+
+    /// Asks a GitHub that has these troubles, one a try, and then answers. Tells how it ended, how
+    /// many times it was asked and the waits between.
+    fn insist_on(troubles: &[bool]) -> (Result<(), CollectError>, usize, Vec<u64>) {
+        let (mut tries, mut waits) = (0, Vec::new());
+        let attempt = || {
+            tries += 1;
+            let failed = |&passing| {
+                (
+                    CollectError::AccountNotFound(format!("try {tries}")),
+                    passing,
+                )
+            };
+            troubles.get(tries - 1).map(failed).map_or(Ok(()), Err)
+        };
+        let ended = insist(attempt, |seconds| waits.push(seconds));
+        (ended, tries, waits)
+    }
+
+    #[test]
+    fn a_trouble_that_passes_does_not_stop_the_reading() {
+        for (troubles, tries) in [(&[][..], 1), (&[true], 2), (&[true, true], 3)] {
+            let (ended, asked, waits) = insist_on(troubles);
+            assert!(ended.is_ok());
+            assert_eq!((asked, &waits[..]), (tries, &WAITS[..tries - 1]));
+        }
+    }
+
+    #[test]
+    fn a_trouble_that_stays_is_told_after_three_tries() {
+        let (ended, asked, waits) = insist_on(&[true; 9]);
+        assert!(ended.unwrap_err().to_string().contains("try 3"));
+        assert_eq!((asked, &waits[..]), (3, &WAITS[..]));
+        assert!(waits[0] < waits[1] && waits.iter().sum::<u64>() < 60);
+    }
+
+    #[test]
+    fn a_trouble_that_cannot_pass_is_told_at_once() {
+        for (troubles, tries) in [(&[false][..], 1), (&[true, false], 2)] {
+            let (ended, asked, waits) = insist_on(troubles);
+            assert!(ended.is_err());
+            assert_eq!((asked, waits.len()), (tries, tries - 1));
+        }
+    }
+
+    #[test]
+    fn only_the_troubles_of_github_and_of_the_network_may_pass() {
+        let failed = |errors: Value| json!({ "data": null, "errors": errors }).to_string();
+        let wrong = "Something went wrong while executing your query";
+        let dial = "Post \"https://api.github.com/graphql\": dial tcp: i/o timeout";
+        for (stdout, stderr) in [
+            (String::new(), dial),
+            (String::new(), "error connecting to api.github.com"),
+            (String::new(), "malformed HTTP response"),
+            ("<html>Unicorn!</html>".to_owned(), "gh: HTTP 502"),
+            // Cut short, with nothing said about it.
+            ("{\"data\": {".to_owned(), ""),
+            (
+                json!({ "message": "Server Error", "status": "503" }).to_string(),
+                "gh: Server Error (HTTP 503)",
+            ),
+            (failed(json!([{ "message": wrong }])), wrong),
+            (failed(json!([{ "type": "INTERNAL" }])), "gh: internal"),
+        ] {
+            assert!(passes(stdout.as_bytes(), stderr.as_bytes()), "{stderr}");
+        }
+
+        let secondary = "gh: You have exceeded a secondary rate limit";
+        let refused = |status: &str| json!({ "message": "No", "status": status }).to_string();
+        for (stdout, stderr) in [
+            (refused("401"), "gh: Bad credentials (HTTP 401)"),
+            (refused("403"), "gh: Resource not accessible (HTTP 403)"),
+            ("<html></html>".to_owned(), "gh: HTTP 403"),
+            (refused("429"), "gh: Too many requests (HTTP 429)"),
+            (String::new(), secondary),
+            (failed(json!([{ "message": secondary }])), secondary),
+            (failed(json!([{ "type": "RATE_LIMITED" }])), "gh: wait"),
+            (failed(json!([{ "type": "FORBIDDEN" }])), "gh: no"),
+            (
+                failed(json!([{ "message": wrong }, { "type": "NOT_FOUND" }])),
+                "gh: no",
+            ),
+            (
+                failed(json!([{ "extensions": { "code": "undefinedField" } }])),
+                "gh: no field",
+            ),
+            // An answer without a word about what is wrong.
+            ("{}".to_owned(), ""),
+        ] {
+            assert!(!passes(stdout.as_bytes(), stderr.as_bytes()), "{stderr}");
         }
     }
 
