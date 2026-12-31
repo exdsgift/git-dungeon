@@ -826,7 +826,7 @@ mod tests {
     }
 
     /// Each kind of screen has a test of its own, so that cargo weighs them side by side. They print
-    /// the size of each, with `--nocapture`.
+    /// the size of each, with `--nocapture`, and see that the same turn always plays the same.
     mod weight {
         use super::*;
 
@@ -852,8 +852,14 @@ mod tests {
         ) -> Vec<u8> {
             let start = Instant::now();
             let library = Library::load(None).unwrap();
-            let (_, screens) = play(show, turn, config, &library, snapshot).unwrap();
-            let gif = encode(&screens).unwrap();
+            let played = || play(show, turn, config, &library, snapshot).unwrap();
+            let game = played();
+            assert!(
+                game == played(),
+                "{}, turn {turn}: it changes",
+                show.join(" ")
+            );
+            let gif = encode(&game.1).unwrap();
             let (what, issues) = (show.join(" "), snapshot.repos[0].issues);
             let (size, time) = (gif.len(), start.elapsed().as_secs_f32());
             let kilobytes = size.div_ceil(1000);
