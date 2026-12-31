@@ -10,20 +10,20 @@ const DAYS_PER_ERA: i64 = 146_097;
 /// place.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Snapshot {
-    pub login: String,
+    pub(crate) login: String,
     /// The day the data was read, as `YYYY-MM-DD`.
-    pub collected: String,
+    pub(crate) collected: String,
     /// The year the account was created.
-    pub created: u16,
-    pub stars: u32,
+    pub(crate) created: u16,
+    pub(crate) stars: u32,
     /// The contribution calendar of the last year, oldest first.
-    pub days: Vec<Day>,
+    pub(crate) days: Vec<Day>,
     /// The projects shown, in the order they are shown.
     pub repos: Vec<Repo>,
-    pub languages: Vec<Language>,
-    pub agents: Vec<Usage>,
+    pub(crate) languages: Vec<Language>,
+    pub(crate) agents: Vec<Usage>,
     /// Pull requests merged in the last seven days.
-    pub merged_week: u32,
+    pub(crate) merged_week: u32,
     /// The place of each project, by its name. Projects no longer shown stay, to get theirs back.
     #[serde(default)]
     pub places: BTreeMap<String, String>,
@@ -43,12 +43,12 @@ pub struct Day {
 pub struct Repo {
     /// As `owner/name`.
     pub name: String,
-    pub language: Option<String>,
+    pub(crate) language: Option<String>,
     pub stars: u32,
     /// Open issues.
     pub issues: u32,
     /// The person's recent commits.
-    pub commits: u32,
+    pub(crate) commits: u32,
 }
 
 /// How much code the person's repositories hold in one language.
@@ -71,13 +71,13 @@ pub struct Usage {
 
 impl Snapshot {
     /// A hundredth of the year's contributions, from 1 to 99.
-    pub fn level(&self) -> u32 {
+    pub(crate) fn level(&self) -> u32 {
         let total: u32 = self.days.iter().map(|day| day.count).sum();
         (total / 100).clamp(1, 99)
     }
 
     /// The last seven days, or all of them when there are fewer.
-    pub fn week(&self) -> &[Day] {
+    pub(crate) fn week(&self) -> &[Day] {
         &self.days[self.days.len().saturating_sub(7)..]
     }
 
@@ -89,7 +89,7 @@ impl Snapshot {
 
     /// Gives every project shown a place: the one `fixed` for it, else the one it had if it is
     /// still in `places`, else the one fewest projects shown have, the first by name on a tie.
-    pub fn assign(&mut self, places: &[&str], fixed: &BTreeMap<String, String>) {
+    pub(crate) fn assign(&mut self, places: &[&str], fixed: &BTreeMap<String, String>) {
         // The settled projects come first, so that a new one sees all the places taken.
         let mut used = Vec::new();
         let mut unsettled = Vec::new();

@@ -1,6 +1,7 @@
 //! `dungeon.toml`, which people write by hand.
 
 use crate::agents::{self, AUTO};
+use crate::data::Snapshot;
 use crate::kinds::Hero;
 use crate::names;
 use crate::palette::Ink;
@@ -15,13 +16,13 @@ use std::{fs, io};
 pub struct Config {
     /// `owner/name`, or `auto`.
     pub projects: Vec<String>,
-    pub agents: String,
-    pub hero: Hero,
+    pub(crate) agents: String,
+    pub(crate) hero: Hero,
     /// Languages that are not counted: notebooks and HTML, when the file does not say.
-    pub skip_languages: Vec<String>,
+    pub(crate) skip_languages: Vec<String>,
     /// The place of a project, by its name as written: match it in any case.
-    pub places: BTreeMap<String, String>,
-    pub languages: BTreeMap<String, Icon>,
+    pub(crate) places: BTreeMap<String, String>,
+    pub(crate) languages: BTreeMap<String, Icon>,
     /// At least one.
     pub pictures: Vec<Picture>,
 }
@@ -124,6 +125,32 @@ impl Config {
         } else {
             Err(Problems(found))
         }
+    }
+
+    /// The same choices, but for one picture that shows a screen alone, by one of the names a `show`
+    /// can have.
+    pub fn only(self, name: &str, library: &Library) -> Result<Config, String> {
+        names::find(name, library)?;
+        Ok(Config {
+            pictures: vec![Picture {
+                file: GIF_FILE.to_owned(),
+                show: vec![name.to_owned()],
+            }],
+            ..self
+        })
+    }
+
+    /// Gives each project shown its place: the one the file names for it, in whatever case, or else
+    /// one that the program chooses.
+    pub fn settle(&self, library: &Library, snapshot: &mut Snapshot) {
+        let fixed = snapshot.repos.iter().filter_map(|repo| {
+            let mut places = self.places.iter();
+            let (_, place) = places.find(|(name, _)| name.eq_ignore_ascii_case(&repo.name))?;
+            Some((repo.name.clone(), place.clone()))
+        });
+        let fixed = fixed.collect();
+        let places: Vec<&str> = library.places.keys().map(String::as_str).collect();
+        snapshot.assign(&places, &fixed);
     }
 }
 

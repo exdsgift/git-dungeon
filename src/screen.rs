@@ -119,17 +119,17 @@ const MAP: i32 = 14;
 /// Every screen there is, by the name of its file.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Library {
-    pub titles: BTreeMap<String, Title>,
-    pub places: BTreeMap<String, Place>,
-    pub rooms: BTreeMap<String, Room>,
-    pub lists: BTreeMap<String, List>,
-    pub fights: BTreeMap<String, Fight>,
-    pub foes: BTreeMap<String, Foe>,
+    pub(crate) titles: BTreeMap<String, Title>,
+    pub(crate) places: BTreeMap<String, Place>,
+    pub(crate) rooms: BTreeMap<String, Room>,
+    pub(crate) lists: BTreeMap<String, List>,
+    pub(crate) fights: BTreeMap<String, Fight>,
+    pub(crate) foes: BTreeMap<String, Foe>,
 }
 
 /// What is wrong with the files, a line for each problem.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Problems(pub Vec<String>);
+pub struct Problems(pub(crate) Vec<String>);
 
 impl fmt::Display for Problems {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
@@ -393,7 +393,7 @@ impl Library {
     }
 
     /// Reads files given as path and text. The folder a file is in tells its kind.
-    pub fn parse(files: &[(String, String)]) -> Result<Library, Problems> {
+    pub(crate) fn parse(files: &[(String, String)]) -> Result<Library, Problems> {
         let mut library = Library::default();
         let mut found = Vec::new();
         for file in files {
@@ -576,7 +576,7 @@ impl Kind {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use std::path::PathBuf;
+    use crate::scratch::{scratch, write};
 
     pub(super) const TOWER: &str = include_str!("../assets/places/tower.toml");
     pub(super) const BUG: &str = include_str!("../assets/foes/bug.toml");
@@ -682,20 +682,6 @@ shine = true
         let found = problems(path, &with(text, from, to));
         assert_eq!(found.len(), 1, "{found:?}");
         found[0].clone()
-    }
-
-    /// An empty folder of this name for one test.
-    pub fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("git-dungeon-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    pub fn write(dir: &Path, path: &str, text: impl AsRef<[u8]>) {
-        let path = dir.join(path);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, text).unwrap();
     }
 
     #[test]

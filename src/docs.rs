@@ -3,7 +3,7 @@
 //! `places/harbour.toml`, or which shipped one it is a `part of`. One in no folder is a configuration.
 
 use super::*;
-use crate::screen::tests::{scratch, write};
+use crate::scratch::{scratch, write};
 use toml::{Table, Value};
 
 const PAGES: [&str; 4] = [
@@ -102,7 +102,9 @@ fn the_guide_and_the_readme_show_files_that_work() {
 fn the_sheets_of_colours_and_characters_are_read() {
     let sheets = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/sheets");
     let library = Library::load(Some(&sheets)).unwrap();
-    assert!(library.places.contains_key("colours") && library.places.contains_key("font"));
+    for sheet in ["places/colours", "places/font"] {
+        Config::default().only(sheet, &library).unwrap();
+    }
 }
 
 #[test]

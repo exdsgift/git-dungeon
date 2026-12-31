@@ -133,15 +133,17 @@ fn room_of<'a>(place: &'a str, repo: &Repo, library: &Library) -> &'a str {
     rooms[repo.name.bytes().fold(0, mix) as usize % rooms.len()]
 }
 
-/// The game of a turn, counted from 0: its screens and what each one shows, moment by moment. One
-/// without data is left out, and there is none when all of them are.
+/// The game of a turn, counted from 0: its screens, by the names that ask for them, and what each one
+/// shows, moment by moment. One without data is left out, and there is none when all of them are.
+/// `names` are those of a [`Picture`](crate::Picture), read or made with this same `library`, and the
+/// projects of `snapshot` are settled in their places.
 pub fn play(
     names: &[String],
     turn: u64,
     config: &Config,
     library: &Library,
     snapshot: &Snapshot,
-) -> Option<(Vec<Slide>, Vec<Vec<Grid>>)> {
+) -> Option<(Vec<String>, Vec<Vec<Grid>>)> {
     let slides = slides(names, turn, library, snapshot).into_iter();
     let drawn = slides.filter_map(|slide| {
         let scene = draw(&slide, config, library, snapshot)?;
@@ -156,7 +158,7 @@ pub fn play(
             .collect(),
         _ => game::join(screens.map(|(slide, scene)| part(slide, scene, turn, library))),
     };
-    Some((slides, screens))
+    Some((slides.iter().map(Slide::to_string).collect(), screens))
 }
 
 /// How long the shortest screen of a game stays: as a page of three agents.
@@ -323,8 +325,8 @@ mod tests {
     /// What `show` becomes at a turn, with nothing configured.
     fn played(show: &[&str], turn: u64, snapshot: &Snapshot) -> Option<(Vec<String>, Vec<Grid>)> {
         let show = owned(show);
-        let (slides, screens) = play(&show, turn, &Config::default(), &library(), snapshot)?;
-        Some((names(&slides), screens.concat()))
+        let (names, screens) = play(&show, turn, &Config::default(), &library(), snapshot)?;
+        Some((names, screens.concat()))
     }
 
     /// How many cells inside the frame are in the dark.
@@ -457,7 +459,8 @@ mod tests {
         let (config, library) = (Config::default(), library());
         let snapshot = example(&library);
         let show = &config.pictures[0].show;
-        let (slides, screens) = play(show, 0, &config, &library, &snapshot).unwrap();
+        let (_, screens) = play(show, 0, &config, &library, &snapshot).unwrap();
+        let slides = slides(show, 0, &library, &snapshot);
         let (land, room, party, fight, spells, chart) = (40, usize::MAX, 36, 70, 88, 48);
         let lengths = [land, party, land, room, fight, land, room, spells, chart];
         assert_eq!(slides.len(), lengths.len());
@@ -630,8 +633,8 @@ mod tests {
         snapshot.days.clear();
         (snapshot.stars, snapshot.merged_week) = (0, 0);
         let show = &config.pictures[0].show;
-        let (slides, screens) = play(show, 0, &config, &library, &snapshot).unwrap();
-        assert_eq!(names(&slides), ["title", "foes/flaky", "chart"]);
+        let (names, screens) = play(show, 0, &config, &library, &snapshot).unwrap();
+        assert_eq!(names, ["title", "foes/flaky", "chart"]);
         for frames in screens {
             check(&Scene { frames }, &[]);
         }
