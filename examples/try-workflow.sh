@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Tries the shell steps of profile-workflow.yml, read from the workflow itself, on a
+# Tries the shell steps of .github/workflows/play.yml, read from the workflow itself, on a
 # temporary repository, with a stand-in for the Action between them:
 #   bash examples/try-workflow.sh
 set -euo pipefail
 
-workflow="$(cd "$(dirname "$0")" && pwd)/profile-workflow.yml"
+workflow="$(cd "$(dirname "$0")/.." && pwd)/.github/workflows/play.yml"
 temp=$(mktemp -d)
 trap 'cd /; rm -rf "$temp"' EXIT
 # Nothing of whoever runs this counts: no repository, no name, no hooks, no ignored files.
@@ -133,7 +133,7 @@ expect "the branch has one commit" "$(git -C "$origin" rev-list --count dungeon)
 
 # The last step comes after the one that publishes, and has the word of the Action.
 expect "the last step reads what the Action says" \
-  "$(grep -A 99 'uses: exdsgift/git-dungeon@' "$workflow" | grep -o 'id: game$\|git push\|OLD: .*')" \
+  "$(grep -A 99 'uses: \$/$' "$workflow" | grep -o 'id: game$\|git push\|OLD: .*')" \
   'id: game
 git push
 OLD: ${{ steps.game.outputs.old }}'
