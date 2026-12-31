@@ -105,7 +105,7 @@ Woods and water are scenery. The rest stands for something real.
 <table>
   <tr>
     <td align="center" width="56"><img src="docs/glyphs/you.png" width="30" alt="" /></td>
-    <td><b>You.</b> Your level, <code>Lv</code>, is the contributions of the last year, divided by 100</td>
+    <td><b>You.</b> Your level, <code>Lv</code>, grows with all your contributions and never goes down</td>
     <td align="center" width="56"><img src="docs/glyphs/agent.png" width="30" alt="" /></td>
     <td><b>Your party.</b> The coding agents that signed your pull requests</td>
   </tr>

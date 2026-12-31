@@ -741,8 +741,8 @@ mod tests {
     };
 
     const FIRE: &str = include_str!("../../assets/titles/fire.toml");
-    const REPO_SLOTS: &str = "{login}, {level}, {stars}, {year}, {repo.name}, {repo.stars}, \
-        {repo.issues}, {repo.language}";
+    const REPO_SLOTS: &str = "{login}, {level}, {streak}, {floor}, {stars}, {year}, {repo.name}, \
+        {repo.stars}, {repo.issues}, {repo.language}";
 
     #[test]
     fn a_map_must_be_fourteen_by_fourteen() {
@@ -793,8 +793,8 @@ mod tests {
             )
         );
         let list = "dungeon/lists/x.toml";
-        let in_say = "{login}, {level}, {stars}, {year}, {agent.name}, {agent.glyph}, \
-            {agent.hearts}, {agent.merged}, {page}, {pages}";
+        let in_say = "{login}, {level}, {streak}, {floor}, {stars}, {year}, {agent.name}, \
+            {agent.glyph}, {agent.level}, {agent.hearts}, {agent.merged}, {page}, {pages}";
         let in_title = in_say.replace("{agent.glyph}, ", "");
         assert_eq!(
             problem(list, PARTY, "♡{agent.hearts}", "{agent.ink}"),
@@ -825,7 +825,7 @@ mod tests {
 
     #[test]
     fn a_count_must_be_a_number() {
-        let numbers = "{level}, {stars}, {repo.stars}, {repo.issues}";
+        let numbers = "{level}, {streak}, {floor}, {stars}, {repo.stars}, {repo.issues}";
         assert_eq!(
             problem(PLACE, TOWER, "{repo.stars}", "{repo.name}"),
             format!("{PLACE}, count: {{repo.name}} means nothing here; use one of {numbers}")

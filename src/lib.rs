@@ -22,6 +22,7 @@ mod noise;
 mod paint;
 mod palette;
 mod phosphor;
+mod progress;
 #[cfg(test)]
 mod scratch;
 mod screen;
@@ -36,5 +37,6 @@ pub use config::{Config, GIF_FILE, Picture};
 pub use data::{Repo, Snapshot};
 pub use encode::{MOMENT, encode};
 pub use grid::Grid;
+pub use progress::Progress;
 pub use screen::{Library, Problems};
 pub use show::play;

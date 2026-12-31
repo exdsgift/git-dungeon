@@ -1,5 +1,6 @@
 //! The snapshot of a profile's data that every drawing starts from.
 
+use crate::progress::{Progress, if_whole};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -30,6 +31,9 @@ pub struct Snapshot {
     /// that was found but has no place yet has an empty one.
     #[serde(default)]
     pub places: BTreeMap<String, String>,
+    /// How far the person has come. Until [`advance`](Self::advance) it is what an earlier run left.
+    #[serde(default, deserialize_with = "if_whole")]
+    pub progress: Option<Progress>,
 }
 
 /// One day of the contribution calendar.
@@ -73,10 +77,24 @@ pub struct Usage {
 }
 
 impl Snapshot {
-    /// A hundredth of the year's contributions, from 1 to 99.
+    /// Counts how far the person has come, going on from `progress`. Twice is the same as once.
+    pub fn advance(&mut self) {
+        self.progress = Some(self.count());
+    }
+
+    fn count(&self) -> Progress {
+        let kept = self.progress.clone();
+        Progress::count(kept, &self.collected, &self.days, &self.agents)
+    }
+
+    /// How far the person has come, also before it was counted.
+    pub(crate) fn come(&self) -> Progress {
+        self.progress.clone().unwrap_or_else(|| self.count())
+    }
+
+    /// The person's level, which grows with all the contributions.
     pub(crate) fn level(&self) -> u32 {
-        let total: u32 = self.days.iter().map(|day| day.count).sum();
-        (total / 100).clamp(1, 99)
+        self.come().level
     }
 
     /// How many days ago the data was read, in UTC, or `None` when `collected` is no date.
@@ -159,6 +177,7 @@ pub fn civil_date(days: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{Value, json};
 
     fn map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
         pairs
@@ -188,12 +207,36 @@ mod tests {
     const PLACES: [&str; 3] = ["arena", "hold", "tower"];
 
     #[test]
-    fn the_level_is_a_hundredth_of_the_year() {
+    fn progress_is_counted_from_the_calendar_until_there_is_some() {
         let mut snapshot = Snapshot::example();
-        for (count, level) in [(0, 1), (199, 1), (200, 2), (7902, 79), (50_000, 99)] {
-            snapshot.days.truncate(1);
-            snapshot.days[0].count = count;
-            assert_eq!(snapshot.level(), level, "{count} contributions");
+        // 1936 contributions in the whole days of the calendar.
+        assert_eq!((snapshot.progress.clone(), snapshot.level()), (None, 23));
+        let counted = snapshot.come();
+        snapshot.advance();
+        assert_eq!(snapshot.progress.as_ref(), Some(&counted));
+        snapshot.days.clear();
+        snapshot.advance();
+        assert_eq!(snapshot.level(), 23);
+    }
+
+    #[test]
+    fn damaged_progress_does_not_cost_the_snapshot() {
+        let mut snapshot = Snapshot::example();
+        let bare = serde_json::to_value(&snapshot).unwrap();
+        snapshot.advance();
+        let whole = serde_json::to_value(&snapshot).unwrap();
+        let read = |value: &Value| serde_json::from_value::<Snapshot>(value.clone()).unwrap();
+        assert_eq!(read(&whole), snapshot);
+        for (key, wrong) in [
+            ("/progress", json!("far")),
+            ("/progress/floor", json!(-1)),
+            ("/progress/agents", json!([])),
+            ("/progress/closed/active", json!(1e30)),
+            ("/progress/until", Value::Null),
+        ] {
+            let mut damaged = whole.clone();
+            *damaged.pointer_mut(key).unwrap() = wrong;
+            assert_eq!(read(&damaged), read(&bare), "{key}");
         }
     }
 
