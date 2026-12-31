@@ -8,6 +8,8 @@ use crate::screen::{Kind, Of, Tint};
 /// An agent, as a screen shows it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pal {
+    /// Its id in the data.
+    pub id: &'static str,
     pub name: String,
     pub glyph: char,
     pub ink: Ink,
@@ -91,6 +93,8 @@ impl Scope<'_> {
         Some(match slot {
             "login" => self.snapshot.login.clone(),
             "level" => self.level.to_string(),
+            "streak" => self.snapshot.come().streak.to_string(),
+            "floor" => self.snapshot.come().floor.to_string(),
             "stars" => self.snapshot.stars.to_string(),
             "year" => self.snapshot.created.to_string(),
             // The owner would leave no room for the name.
@@ -100,6 +104,7 @@ impl Scope<'_> {
             "repo.language" => self.repo?.language.clone()?,
             "agent.name" => self.agent?.name.clone(),
             "agent.glyph" => self.agent?.glyph.to_string(),
+            "agent.level" => self.snapshot.come().agent(self.agent?.id).to_string(),
             "agent.hearts" => self.agent?.hearts.to_string(),
             "agent.merged" => self.agent?.merged.to_string(),
             "language.name" => self.language?.name.clone(),
@@ -116,10 +121,14 @@ impl Scope<'_> {
 /// ink and those in `.glyph` for a glyph; the others are words and numbers.
 pub fn allowed(kind: Kind) -> &'static [&'static str] {
     match kind {
-        Kind::Title | Kind::Fight | Kind::Foe => &["login", "level", "stars", "year"],
+        Kind::Title | Kind::Fight | Kind::Foe => {
+            &["login", "level", "streak", "floor", "stars", "year"]
+        }
         Kind::Place | Kind::Room => &[
             "login",
             "level",
+            "streak",
+            "floor",
             "stars",
             "year",
             "repo.name",
@@ -130,11 +139,14 @@ pub fn allowed(kind: Kind) -> &'static [&'static str] {
         Kind::List(Of::Agents) => &[
             "login",
             "level",
+            "streak",
+            "floor",
             "stars",
             "year",
             "agent.name",
             "agent.glyph",
             "agent.ink",
+            "agent.level",
             "agent.hearts",
             "agent.merged",
             "page",
@@ -143,6 +155,8 @@ pub fn allowed(kind: Kind) -> &'static [&'static str] {
         Kind::List(Of::Languages) => &[
             "login",
             "level",
+            "streak",
+            "floor",
             "stars",
             "year",
             "language.name",
@@ -160,9 +174,12 @@ pub fn is_number(slot: &str) -> bool {
     matches!(
         slot,
         "level"
+            | "streak"
+            | "floor"
             | "stars"
             | "repo.stars"
             | "repo.issues"
+            | "agent.level"
             | "agent.hearts"
             | "agent.merged"
             | "language.percent"
@@ -206,6 +223,7 @@ mod tests {
     fn slots_take_their_words_from_the_data() {
         let snapshot = Snapshot::example();
         let pal = Pal {
+            id: "codex",
             name: "Codex".to_owned(),
             glyph: '⩌',
             ink: Ink::ICE,
@@ -229,6 +247,8 @@ mod tests {
         for (text, filled) in [
             (" {login} ", " octo-hero "),
             ("Ŀ{level} {stars} {year}", "Ŀ19 421 2019"),
+            // The example has 276 active days without a long rest, and 74 pull requests of Codex.
+            ("{streak} {floor} {agent.level}", "276 40 8"),
             ("{repo.name} {repo.stars} {repo.issues}", "atlas 11000 9"),
             ("{agent.glyph}{agent.name}", "⩌Codex"),
             ("♡{agent.hearts} †{agent.merged}", "♡4 †60"),

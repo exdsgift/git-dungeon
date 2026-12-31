@@ -20,6 +20,13 @@ All notable changes to git-dungeon are recorded here, following
   seven, each project having its own turns, is still one of the six shipped ones. A room
   of your own is always the one of its place, and `rooms/tower` is still the room in
   that file. The report calls a new room `room`, as no file has it.
+- The slots `{streak}`, `{floor}` and `{agent.level}`, for screens of your own: the days
+  with contributions since the last seven empty ones in a row, a floor for every seven
+  of those days, and the level of an agent, from the pull requests it signed. Floors and
+  levels never go down.
+- `dungeon.json` keeps how far you have come, under `progress`, and each run goes on
+  from there. One without it, as 0.1.0 wrote, is still read: the first run counts the
+  last year.
 - At each run the Action asks GitHub to keep the workflow on, as GitHub turns off
   scheduled workflows after 60 days without activity in a repository. This takes a
   permission: if you copied the example workflow before, add the line `actions: write`
@@ -51,6 +58,11 @@ All notable changes to git-dungeon are recorded here, following
 
 ### Changed
 
+- `Lv`, and the slot `{level}`, has another meaning. It was the contributions of the last
+  year divided by 100, from 1 to 99, and could go down. It is now 1 plus the square root
+  of a quarter of all the contributions counted, without the 99, and never goes down.
+  Yours may be lower than it was: with 7900 contributions it goes from 79 to 45. From
+  there it only rises.
 - A passing trouble at GitHub or on the network no longer costs the day's picture: a
   question that fails is asked up to three times, and so is the download of the
   release. A wrong name, a refused token and a rate limit are still told at once.
@@ -62,7 +74,8 @@ All notable changes to git-dungeon are recorded here, following
   it is left out with a warning, if an earlier run found it. One that was never found is
   still an error, as it is probably a typing mistake.
 - In the library, `collect` also takes the places of the projects known, and also returns
-  the names of those that are gone.
+  the names of those that are gone. `Snapshot` has `progress`, what an earlier run left,
+  and `advance`, which goes on from it.
 
 ## [0.1.0] - 2026-12-30
 

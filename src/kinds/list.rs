@@ -102,6 +102,7 @@ mod tests {
             ("Pi", '⊤', Ink::GREEN, 0, 0),
         ];
         let pal = |(name, glyph, ink, hearts, merged): (&str, _, _, _, _)| Pal {
+            id: "",
             name: name.to_owned(),
             glyph,
             ink,
@@ -408,6 +409,7 @@ mod tests {
         }
         // Whatever the data say, no word touches the frame.
         let long = Items::Agents(vec![Pal {
+            id: "",
             name: "a-name-far-too-long".to_owned(),
             glyph: '⌤',
             ink: Ink::GOLD,

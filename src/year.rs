@@ -7,6 +7,7 @@ use crate::encode::MOMENT;
 use crate::grid::Grid;
 use crate::kinds::{Scene, check};
 use crate::noise::noise;
+use crate::progress::Progress;
 use crate::screen::Library;
 use crate::show::play;
 use std::collections::{BTreeMap, BTreeSet};
@@ -203,6 +204,7 @@ impl Person {
             agents,
             merged_week: (day - 6..day).map(self.count).sum::<u32>() / 5,
             places: BTreeMap::new(),
+            progress: None,
         }
     }
 
@@ -249,6 +251,7 @@ impl Person {
     }
 
     fn some_days(&self) {
+        self.climb();
         for days in SOME {
             self.repeats(&self.play(days));
         }
@@ -257,6 +260,7 @@ impl Person {
     /// Prints how many different games each month has, of how many, and how many different lists of
     /// screens; then the days with the game of the day before.
     fn whole_year(&self) {
+        self.climb();
         let start = Instant::now();
         let month = |day: &i64| civil_date(first() + day)[..7].to_owned();
         let days: Vec<i64> = (0..DAYS).collect();
@@ -278,6 +282,39 @@ impl Person {
         }
         let (name, told, time) = (self.name, told.join(" | "), start.elapsed().as_secs());
         println!("| {name} | {told} | {repeats} repeats | {time} s |");
+    }
+}
+
+impl Person {
+    /// A run on each day of the year, without drawing: each goes on from what the one before left, by way
+    /// of a file. Sees that nobody loses what they earned, and prints where the person ends.
+    fn climb(&self) {
+        let mut left: Option<Progress> = None;
+        for day in 0..DAYS {
+            let mut snapshot = self.snapshot(day);
+            let what = format!("{}, {}", self.name, snapshot.collected);
+            let text = serde_json::to_string(&left).unwrap();
+            snapshot.progress = serde_json::from_str(&text).unwrap();
+            snapshot.advance();
+            let now = snapshot.come();
+            snapshot.advance();
+            assert_eq!(snapshot.come(), now, "{what}: a second run");
+
+            let rested = (day - 7..day).all(|at| (self.count)(at) == 0);
+            assert!(!rested || now.streak == 0, "{what}: a rest");
+            if let Some(before) = left {
+                assert!(now.floor >= before.floor, "{what}: the floor");
+                assert!(now.level >= before.level, "{what}: the level");
+                assert!(now.streak >= before.streak || rested, "{what}: the streak");
+            }
+            left = Some(now);
+        }
+        let end = left.unwrap();
+        let (floor, streak, level) = (end.floor, end.streak, end.level);
+        println!(
+            "{} ends at floor {floor}, streak {streak}, level {level}",
+            self.name
+        );
     }
 }
 

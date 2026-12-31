@@ -61,7 +61,7 @@ name with spaces or signs, such as `"C#"`, goes between quotes.
 | Name             | What it shows                                                                                       |
 | ---------------- | --------------------------------------------------------------------------------------------------- |
 | `title`          | You and your first three agents by the fire                                                         |
-| `party`          | Three of your agents, with their hearts and the pull requests merged; the next three in the next game. `Lv` is your level: the contributions of the last year, divided by 100 |
+| `party`          | Three of your agents, with their hearts and the pull requests merged; the next three in the next game. `Lv` is your [level](#how-far-you-have-come) |
 | `project`        | Your next project: its place from above, then its room. A skull is an open issue, as far as there is room for them. The small map in the corner of the room tells which project it is |
 | `place`, `room`  | Your next project, only from above or only in its room                                              |
 | `fight`          | Your last seven days against the foe of the week                                                    |
@@ -125,6 +125,29 @@ without a room, `rooms/NAME` borrows a shipped one, always the same for that pro
 
 What the program prints, and the summary of a run, name the screens of each picture. A new room is only `room`
 there: it has no file to ask for.
+
+## How far you have come
+
+Four numbers say it. The first three count whole days only, those before the day of the reading; the level of
+an agent counts the pull requests up to the reading itself:
+
+| Number           | How it grows                                                                 | Does it go down?                  |
+| ---------------- | ---------------------------------------------------------------------------- | --------------------------------- |
+| Your level       | 1, plus the square root of a quarter of all your contributions, rounded down | Never                             |
+| The floor        | 1, plus one for every 7 days with contributions                              | Never                             |
+| The streak       | One for each day with contributions                                          | To 0, after 7 empty days in a row |
+| An agent's level | The square root of the pull requests it signed, rounded down, and at least 1 | Never                             |
+
+So 7900 contributions are level 45. The shipped screens show your level, as `Lv`; a
+[screen of yours](screen-files.md#slots) can show the others too.
+
+GitHub shows a year, so the first run counts from there, and each one after goes on. The last 30 days are
+counted again every time, as a branch merged late adds days that are past. Days without a run are caught up,
+as long as they are still in that year.
+
+The numbers are kept under `progress` in `dungeon.json`, on the `dungeon` branch. They are counted again
+from the last year, and may be lower, if you delete the branch, rename your account, play once with an older
+version of git-dungeon that does not know them, or if they are damaged.
 
 ## In the workflow
 

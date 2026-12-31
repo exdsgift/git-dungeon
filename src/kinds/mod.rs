@@ -127,6 +127,7 @@ pub mod tests {
     pub fn pals(count: usize) -> Vec<Pal> {
         let looks = [('⌤', Ink::GOLD), ('🕱', Ink::BLUE), ('☠', Ink::VIOLET)];
         let pal = |(glyph, ink)| Pal {
+            id: "",
             name: String::new(),
             glyph,
             ink,

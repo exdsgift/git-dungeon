@@ -139,6 +139,7 @@ pub fn collect(
         agents: agents::count(&pulls),
         merged_week: merged_week(&pulls, today),
         places: BTreeMap::new(),
+        progress: None,
     };
     Ok((snapshot, gone))
 }
