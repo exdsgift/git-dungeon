@@ -6,7 +6,8 @@ mod docs;
 mod scratch;
 
 use git_dungeon::{
-    CollectError, Config, GIF_FILE, Library, MOMENT, Picture, Snapshot, collect, encode, play,
+    CollectError, Config, GIF_FILE, Library, MOMENT, Picture, Progress, Snapshot, collect, encode,
+    play,
 };
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -157,8 +158,9 @@ fn parse(args: &[OsString]) -> Option<Options> {
     })
 }
 
-/// Reads the profile, gives its projects their places, draws the pictures of the turn and writes
-/// it all. Returns what to tell about it. Until everything is drawn nothing is written.
+/// Reads the profile, gives its projects their places, counts how far the person has come, draws the
+/// pictures of the turn and writes it all. Returns what to tell about it. Until everything is drawn
+/// nothing is written.
 fn run(options: &Options, read: Reader) -> Result<String, Box<dyn Error>> {
     let (library, config) = load(options)?;
     let (mut notes, mut is_new) = (Vec::new(), true);
@@ -176,6 +178,11 @@ fn run(options: &Options, read: Reader) -> Result<String, Box<dyn Error>> {
                         places.entry(name.clone()).or_default();
                     }
                     snapshot.places = places;
+                    snapshot.progress =
+                        kept_progress(&options.out, login).unwrap_or_else(|problem| {
+                            eprintln!("{problem}; progress is counted again from the last year");
+                            None
+                        });
                     notes.extend(gone.iter().map(|name| left_out(name)));
                     snapshot
                 }
@@ -195,6 +202,7 @@ fn run(options: &Options, read: Reader) -> Result<String, Box<dyn Error>> {
         eprintln!("{}", note.text);
     }
     config.settle(&library, &mut snapshot);
+    snapshot.advance();
 
     let mut drawn: Vec<Drawn> = Vec::new();
     for Picture { file, show } in &config.pictures {
@@ -359,6 +367,24 @@ fn kept_places(out: &Path) -> Result<BTreeMap<String, String>, String> {
         return Ok(BTreeMap::new());
     }
     Ok(read_json::<Kept>(&path)?.places)
+}
+
+/// How far an earlier run found that `login` had come; nothing when there was no such run. It is read
+/// apart from the places, so that damage to one does not cost the other.
+fn kept_progress(out: &Path, login: &str) -> Result<Option<Progress>, String> {
+    #[derive(Deserialize)]
+    struct Kept {
+        login: String,
+        progress: Option<Progress>,
+    }
+
+    let path = out.join(DATA_FILE);
+    if !path.exists() {
+        return Ok(None);
+    }
+    let kept = read_json::<Kept>(&path)?;
+    let is_theirs = kept.login.eq_ignore_ascii_case(login);
+    Ok(kept.progress.filter(|_| is_theirs))
 }
 
 /// Reads a snapshot an earlier run wrote, or a part of it.
@@ -680,6 +706,89 @@ mod tests {
         write(&out, DATA_FILE, old.to_string());
         run(&options("someone --screen title", &out), reader).unwrap();
         assert_eq!(places(&out)[&repo], "tower");
+        fs::remove_dir_all(&out).unwrap();
+    }
+
+    /// `progress` in the file of an earlier run, as a run writes it.
+    fn progress(out: &Path) -> Value {
+        let text = fs::read_to_string(out.join(DATA_FILE)).unwrap();
+        serde_json::from_str::<Value>(&text).unwrap()["progress"].clone()
+    }
+
+    /// The example of `someone` as an earlier run left it, with 1000 floors, more than a year has.
+    fn left() -> Value {
+        let mut last = example(json!({ "login": "Someone", "places": { "a/b": "tower" } }));
+        last.advance();
+        let mut last = serde_json::to_value(last).unwrap();
+        last["progress"]["floor"] = json!(1000);
+        last
+    }
+
+    #[test]
+    fn progress_goes_on_for_the_same_account_alone() {
+        let out = scratch("progress");
+        let title = |login: &str| options(&format!("{login} --screen title"), &out);
+        run(&title("someone"), reader).unwrap();
+        let fresh = progress(&out);
+        assert_eq!(fresh["floor"], 40);
+
+        write(&out, DATA_FILE, left().to_string());
+        // A second run in the same day, and one without the network, change nothing.
+        for (again, read) in [
+            (title("someone"), reader as Reader),
+            (title("someone"), reader),
+            (options("--screen title", &out), no_reader),
+        ] {
+            run(&again, read).unwrap();
+            assert_eq!(progress(&out), left()["progress"]);
+        }
+        run(&title("another"), reader).unwrap();
+        assert_eq!(progress(&out), fresh);
+        fs::remove_dir_all(&out).unwrap();
+    }
+
+    #[test]
+    fn damaged_progress_does_not_cost_the_places_nor_the_reverse() {
+        let out = scratch("damaged-progress");
+        let title = options("someone --screen title", &out);
+        let mut last = left();
+        last["progress"]["closed"] = json!("many");
+        write(&out, DATA_FILE, last.to_string());
+        let warning = kept_progress(&out, "someone").unwrap_err();
+        assert!(warning.contains("it is no snapshot"), "{warning}");
+        run(&title, reader).unwrap();
+        assert_eq!(places(&out)["a/b"], "tower");
+        assert_eq!(progress(&out)["floor"], 40);
+
+        let mut last = left();
+        last["places"] = json!("many");
+        write(&out, DATA_FILE, last.to_string());
+        run(&title, reader).unwrap();
+        assert!(!places(&out).contains_key("a/b"));
+        assert_eq!(progress(&out)["floor"], 1000);
+        fs::remove_dir_all(&out).unwrap();
+    }
+
+    #[test]
+    fn a_file_of_an_older_version_is_read_and_played() {
+        let out = scratch("older-version");
+        // 0.1.0 wrote no progress.
+        let mut old = left();
+        old.as_object_mut().unwrap().remove("progress").unwrap();
+        let old = old.to_string();
+        write(&out, DATA_FILE, &old);
+        run(&options("someone --screen party", &out), down).unwrap();
+        // It is still the last reading, as it was.
+        assert_eq!(files(&out)[OsStr::new(DATA_FILE)], old.as_bytes());
+        for (line, read) in [
+            ("someone --screen party", reader as Reader),
+            ("--screen party", no_reader),
+        ] {
+            write(&out, DATA_FILE, &old);
+            run(&options(line, &out), read).unwrap();
+            assert_eq!(progress(&out)["floor"], 40, "{line:?}");
+            assert_eq!(places(&out)["a/b"], "tower");
+        }
         fs::remove_dir_all(&out).unwrap();
     }
 
