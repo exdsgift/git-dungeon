@@ -52,12 +52,17 @@ fn unknown(name: &str, library: &Library) -> String {
         names.join(", ")
     };
     let lists = list(library.lists.keys().collect());
-    let places = list(library.places.keys().chain(library.rooms.keys()).collect());
+    let places = list(library.places.keys().collect());
+    let is_apart = |room: &&String| !library.places.contains_key(*room);
+    let rooms = match list(library.rooms.keys().filter(is_apart).collect()) {
+        rooms if rooms.is_empty() => rooms,
+        rooms => format!("a room ({rooms}), "),
+    };
     let foes = list(library.foes.keys().collect());
     let others = NOT_LISTS.join(", ");
     format!(
         "no screen is called {name:?}; use {others}, {lists}, a place ({places}), its room as \
-         rooms/tower, or a foe ({foes})"
+         rooms/tower, {rooms}or a foe ({foes})"
     )
 }
 
@@ -117,6 +122,22 @@ mod tests {
         assert_eq!(find("places/crypt", &library), Ok(Asked::Place("crypt")));
         assert_eq!(find("rooms/crypt", &library), Ok(Asked::Room("crypt")));
         assert_eq!(find("foes/crypt", &library), Ok(Asked::Foe("crypt")));
+    }
+
+    #[test]
+    fn a_room_without_a_place_is_not_offered_as_one() {
+        let what = find("places/crypt", &library()).unwrap_err();
+        let (places, rest) = what
+            .split_once("a place (")
+            .unwrap()
+            .1
+            .split_once(')')
+            .unwrap();
+        assert!(!places.contains("crypt"), "{what}");
+        assert!(rest.contains("a room (crypt)"), "{what}");
+        // With a place for each room there is nothing to add.
+        let what = find("towr", &Library::load(None).unwrap()).unwrap_err();
+        assert!(!what.contains("a room ("), "{what}");
     }
 
     #[test]
