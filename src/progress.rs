@@ -14,8 +14,10 @@ const REST: u32 = 7;
 /// The active days it takes to go down a floor.
 const FLOOR: u32 = 7;
 
-/// How far a person has come, and what the next run needs to go on from here.
+/// How far a person has come, and what the next run needs to go on from here. A file may lack a number
+/// that a later version added: the others are still good.
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+#[serde(default)]
 pub struct Progress {
     /// Never less than was shown before, as the levels.
     pub(crate) floor: u32,
@@ -31,6 +33,7 @@ pub struct Progress {
 
 /// What some days add up to.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq)]
+#[serde(default)]
 struct Tally {
     /// The days with contributions.
     active: u32,
@@ -58,26 +61,35 @@ impl Tally {
 }
 
 impl Progress {
-    /// Goes on from what an earlier run left, if it did and it can be right, or else from the first day of
-    /// the calendar. `collected` is the day of the reading.
+    /// Goes on from what an earlier run left, or from the first day of the calendar when there is nothing
+    /// or its last day cannot be right. `collected` is the day of the reading.
     pub(crate) fn count(
         kept: Option<Progress>,
         collected: &str,
         days: &[Day],
         agents: &[Usage],
     ) -> Progress {
+        let mut come = kept.unwrap_or_default();
+        for used in agents {
+            let level = come.agents.entry(used.agent.clone()).or_default();
+            *level = (*level).max(used.pull_requests.isqrt()).max(1);
+        }
+        come.floor = come.floor.max(1);
+        come.level = come.level.max(1);
+
         let days = days
             .iter()
             .filter_map(|day| Some((day_number(&day.date)?, day.count)));
         // A file edited by hand may have them twice or in no order.
         let days: BTreeMap<i64, u32> = days.collect();
-        let last = || days.keys().next_back().copied();
-        let yesterday = day_number(collected).or_else(last).unwrap_or(0) - 1;
-        let kept = kept.and_then(|kept| {
-            let until = day_number(&kept.until)?;
-            (until <= yesterday).then_some((until, kept))
-        });
-        let (from, kept) = kept.unwrap_or((i64::MIN, Progress::default()));
+        // Without a calendar no day is closed: the next run catches them up.
+        let Some((&last, _)) = days.last_key_value() else {
+            return come;
+        };
+        let yesterday = day_number(collected).unwrap_or(last) - 1;
+        // One after yesterday comes from a clock that was wrong.
+        let from = day_number(&come.until).filter(|&until| until <= yesterday);
+        let (from, closed) = from.map_or((i64::MIN, Tally::default()), |from| (from, come.closed));
 
         let until = from.max(yesterday - OPEN);
         // Days that are not in the calendar are neither active nor empty.
@@ -86,23 +98,16 @@ impl Progress {
             some.for_each(|(_, &count)| tally.add(count));
             tally
         };
-        let closed = sum(kept.closed, from, until);
-        let now = sum(closed, until, yesterday);
+        come.closed = sum(closed, from, until);
+        come.until = civil_date(until);
+        let now = sum(come.closed, until, yesterday);
 
-        let mut levels = kept.agents;
-        for used in agents {
-            let level = levels.entry(used.agent.clone()).or_default();
-            *level = (*level).max(used.pull_requests.isqrt()).max(1);
-        }
-        Progress {
-            floor: kept.floor.max(1 + now.active / FLOOR),
-            // The root of a u64 is a u32, and that of its quarter leaves room for one more.
-            level: kept.level.max(1 + (now.contributions / 4).isqrt() as u32),
-            streak: now.streak,
-            agents: levels,
-            until: civil_date(until),
-            closed,
-        }
+        come.floor = come.floor.max(1 + now.active / FLOOR);
+        // The root of a u64 is a u32, and that of its quarter leaves room for one more.
+        let level = 1 + (now.contributions / 4).isqrt() as u32;
+        come.level = come.level.max(level);
+        come.streak = now.streak;
+        come
     }
 
     /// The level of an agent, by its id; one that signed nothing is at the first.
@@ -269,14 +274,49 @@ mod tests {
     }
 
     #[test]
-    fn what_cannot_be_right_is_counted_again() {
+    fn a_last_day_that_cannot_be_right_costs_the_totals_alone() {
         let count = |day: i64| (day % 3) as u32;
-        let right = run(None, START, count);
+        let right = Progress {
+            floor: 1_000,
+            level: 1_000,
+            agents: [("claude".to_owned(), 1_000)].into(),
+            ..run(None, START, count)
+        };
         for until in ["", "lately", "9999-12-31", &civil_date(START)] {
             let mut wrong = right.clone();
             wrong.until = until.to_owned();
-            wrong.floor = 1_000;
+            wrong.closed.active = 5_000;
             assert_eq!(run(Some(&wrong), START, count), right, "{until:?}");
+        }
+    }
+
+    #[test]
+    fn an_empty_calendar_closes_no_day() {
+        let count = |day: i64| (day % 5) as u32;
+        let daily = runs(START..=START + 41, count);
+        let kept = runs(START..=START + 5, count);
+        let empty = |kept| Progress::count(kept, &civil_date(START + 40), &[], &[]);
+        let nothing = empty(Some(kept.clone()));
+        assert_eq!(nothing, kept);
+        assert_eq!(run(Some(&nothing), START + 41, count), daily);
+        // Also the first time.
+        let first = run(Some(&empty(None)), START, count);
+        assert_eq!(first, run(None, START, count));
+    }
+
+    #[test]
+    fn a_file_without_a_newer_number_is_still_good() {
+        let whole = Progress {
+            floor: 1_000,
+            ..run(None, START, |_| 1)
+        };
+        let whole = serde_json::to_value(whole).unwrap();
+        for (table, key) in [("", "streak"), ("", "agents"), ("/closed", "empty")] {
+            let mut older = whole.clone();
+            let table = older.pointer_mut(table).unwrap().as_object_mut().unwrap();
+            table.remove(key).unwrap();
+            let older = if_whole(older).unwrap().expect(key);
+            assert_eq!((older.floor, older.closed.active), (1_000, 335), "{key}");
         }
     }
 

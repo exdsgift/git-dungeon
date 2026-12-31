@@ -178,11 +178,6 @@ fn run(options: &Options, read: Reader) -> Result<String, Box<dyn Error>> {
                         places.entry(name.clone()).or_default();
                     }
                     snapshot.places = places;
-                    snapshot.progress =
-                        kept_progress(&options.out, login).unwrap_or_else(|problem| {
-                            eprintln!("{problem}; progress is counted again from the last year");
-                            None
-                        });
                     notes.extend(gone.iter().map(|name| left_out(name)));
                     snapshot
                 }
@@ -202,6 +197,13 @@ fn run(options: &Options, read: Reader) -> Result<String, Box<dyn Error>> {
         eprintln!("{}", note.text);
     }
     config.settle(&library, &mut snapshot);
+    if options.source != Source::Example {
+        let kept = kept_progress(&options.out, &snapshot.login);
+        snapshot.progress = kept.unwrap_or_else(|problem| {
+            eprintln!("{problem}; progress is counted again from the last year");
+            None
+        });
+    }
     snapshot.advance();
 
     let mut drawn: Vec<Drawn> = Vec::new();
@@ -756,9 +758,15 @@ mod tests {
         write(&out, DATA_FILE, last.to_string());
         let warning = kept_progress(&out, "someone").unwrap_err();
         assert!(warning.contains("it is no snapshot"), "{warning}");
-        run(&title, reader).unwrap();
-        assert_eq!(places(&out)["a/b"], "tower");
-        assert_eq!(progress(&out)["floor"], 40);
+        for (line, read) in [
+            ("--screen title", no_reader as Reader),
+            ("someone --screen title", reader),
+        ] {
+            write(&out, DATA_FILE, last.to_string());
+            run(&options(line, &out), read).unwrap();
+            assert_eq!(places(&out)["a/b"], "tower");
+            assert_eq!(progress(&out)["floor"], 40, "{line}");
+        }
 
         let mut last = left();
         last["places"] = json!("many");

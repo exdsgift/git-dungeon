@@ -128,7 +128,8 @@ there: it has no file to ask for.
 
 ## How far you have come
 
-Four numbers say it. They count whole days only, those before the day of the reading:
+Four numbers say it. The first three count whole days only, those before the day of the reading; the level of
+an agent counts the pull requests up to the reading itself:
 
 | Number           | How it grows                                                                 | Does it go down?                  |
 | ---------------- | ---------------------------------------------------------------------------- | --------------------------------- |
@@ -144,8 +145,9 @@ GitHub shows a year, so the first run counts from there, and each one after goes
 counted again every time, as a branch merged late adds days that are past. Days without a run are caught up,
 as long as they are still in that year.
 
-The numbers are kept under `progress` in `dungeon.json`, on the `dungeon` branch. If you delete the branch, or
-if they are damaged or of another account, they are counted again from the last year, and may be lower.
+The numbers are kept under `progress` in `dungeon.json`, on the `dungeon` branch. They are counted again
+from the last year, and may be lower, if you delete the branch, rename your account, play once with an older
+version of git-dungeon that does not know them, or if they are damaged.
 
 ## In the workflow
 
