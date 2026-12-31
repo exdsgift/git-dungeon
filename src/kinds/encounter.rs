@@ -69,7 +69,7 @@ pub fn draw(
             put(x + 2, y + 1, '⚱', Ink::CLAY);
         }
         (Encounter::Fountain, &[(x, y), ..]) => {
-            let spray = ["⋰♣⋱", "∘♠∘"][t / 4 % 2];
+            let spray = ["⋰♣⋱", "∘♠∘"][t / 6 % 2];
             for (dx, c) in (0..).zip(spray.chars()) {
                 put(x + dx, y, c, Ink::ICE);
             }

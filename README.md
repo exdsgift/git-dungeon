@@ -148,6 +148,10 @@ inside is a new one each time: a hall, a cave or twin chambers, a library, a cry
 chest to find. Every ten floors the rooms change their colours: caves, roots, ice, embers, and then
 caves again.
 
+No two days look the same. One game in two has rain, snow, fog or night over its places, and in about as
+many the party meets something on its way: a merchant, a trap, a secret passage, a fountain, a chest that
+bites, or an animal that comes along. Nobody gets hurt.
+
 <table>
   <tr>
     <td align="center"><img src="docs/places/hold.png" width="260" alt="A stone keep in the woods, with a gate and a lake" /><br /><code>hold</code></td>

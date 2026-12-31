@@ -79,7 +79,8 @@ git-dungeon --example --screen harbour --output-dir out
 
 This draws your place with an invented profile and reads nothing from GitHub. Open `out/dungeon.gif`
 in a browser: you should see a dark ground with small dots, and yourself, green, in the middle. The
-name at the top is that of an invented project.
+name at the top is that of an invented project. There is never any weather here; in a game there
+[may be](configuration.md#encounters-and-weather).
 
 From now on, each time you change the file, run the same command and reload the picture. The program
 says that it left `dungeon.json` as it was: that is as it should be.

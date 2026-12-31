@@ -80,18 +80,18 @@ fn rain(grid: &mut Grid, seed: i64, taken: &Cells, t: usize) {
     }
     let t = t as i32;
     // Each one is a ring for a while, then lands elsewhere.
-    for nth in 0..14 {
-        let (beat, turn) = ((t + nth * 5) % 12, (t + nth * 5) / 12 % 8);
+    for nth in 0..8 {
+        let (beat, turn) = ((t + nth * 5) % 24, (t + nth * 5) / 24 % 4);
         let at = start(seed, 64 + nth * 8 + turn);
         match beat {
-            0..3 => fall(grid, taken, at, '∙', Ink::ICE),
-            3..7 => fall(grid, taken, at, '∘', Ink::BLUE),
+            0..4 => fall(grid, taken, at, '∙', Ink::ICE),
+            4..14 => fall(grid, taken, at, '∘', Ink::BLUE),
             _ => {}
         }
     }
     // Every moment would be a heavier picture, not a wetter one.
-    let t = t / 2;
-    for nth in 0..18 {
+    let t = t / 3;
+    for nth in 0..9 {
         let (x, y) = start(seed, nth);
         let ink = if nth % 3 == 0 { Ink::ICE } else { Ink::BLUE };
         fall(grid, taken, (x - t, y + t * 2), '/', ink);
@@ -108,20 +108,26 @@ fn snow(
     t: usize,
 ) {
     for (x, y) in inside() {
-        // A tree beside somebody white is not, or one would not tell them apart.
+        // A tree beside somebody white is not white, or one would not tell them apart.
         let beside = |ink: Ink| {
             let is_near = |&((fx, fy), of): &((i32, i32), Ink)| {
                 of == ink && (fx - x).abs() < 2 && (fy - 1..=fy + 2).contains(&y)
             };
             figures.iter().any(is_near)
         };
-        let is_ice = !beside(Ink::ICE) && (beside(Ink::WHITE) || chance(seed, 6, x, y) < 0.5);
+        let is_ice = chance(seed, 6, x, y) < 0.5;
+        let white = match (beside(Ink::WHITE), beside(Ink::ICE)) {
+            (true, true) => Ink::MAUVE,
+            (true, false) => Ink::ICE,
+            (false, true) => Ink::WHITE,
+            (false, false) if is_ice => Ink::ICE,
+            (false, false) => Ink::WHITE,
+        };
         match map.at(x, y) {
             Letter::Wood => grid.dye(x, y, |ink| match ink {
                 Ink::BLACK => ink,
                 Ink::NAVY | Ink::INDIGO => Ink::DUSK,
-                _ if is_ice => Ink::ICE,
-                _ => Ink::WHITE,
+                _ => white,
             }),
             Letter::Wall if map.at(x, y - 1) != Letter::Wall => {
                 let is_corner =
@@ -146,29 +152,28 @@ fn snow(
         }
     }
     let t = t as i32;
-    for nth in 0..30 {
+    for nth in 0..10 {
         let (x, y) = start(seed, nth);
-        let sway = (t / 12 + nth) % 2;
+        let sway = (t / 24 + nth) % 2;
         let c = if nth % 4 == 0 { '•' } else { '∙' };
-        fall(grid, taken, (x + sway, y + (t + nth) / 3), c, Ink::WHITE);
+        fall(grid, taken, (x + sway, y + (t + nth) / 6), c, Ink::WHITE);
     }
 }
 
-/// Banks of fog that drift by, thicker step by step towards the middle. They are dots over what is there, and
+/// Banks of fog in two greys: all the screens of a game share the colours of its GIF, and more greys here make
+/// every one of them heavier. They sway from side to side, thicker towards the middle, as dots over what is there, and
 /// what they cannot lie on loses its colours.
 fn fog(grid: &mut Grid, seed: i64, taken: &Cells, t: usize) {
-    // A little at a time, but not at every moment: the whole screen changes, and that is heavy.
-    let drift = (t / 4 * 4) as f64 * f64::from(ROUND) / LOOP as f64;
+    // A little at a time, and not at every moment: the whole screen changes, and that is heavy.
+    let half = LOOP / 2;
+    let sway = (t / 8 * 8 % LOOP).abs_diff(half) as f64 / half as f64 * 1.2;
     for (x, y) in inside() {
-        let thick = bank(seed, f64::from(x) + drift, f64::from(y));
+        let thick = bank(seed, f64::from(x) + sway, f64::from(y));
         let (c, ink) = match thick {
             ..0.40 => continue,
-            ..0.46 => ('⸬', Ink::DUSK),
-            ..0.51 => ('░', Ink::NAVY),
-            ..0.57 => ('░', Ink::DUSK),
-            ..0.64 => ('░', Ink::ASH),
-            ..0.72 => ('░', Ink::STONE),
-            _ => ('░', Ink::MAUVE),
+            ..0.46 => ('⸬', Ink::ASH),
+            ..0.60 => ('░', Ink::ASH),
+            _ => ('░', Ink::STONE),
         };
         if bed(grid, x, y).is_some() {
             fall(grid, taken, (x, y), c, ink);
@@ -183,17 +188,13 @@ fn fog(grid: &mut Grid, seed: i64, taken: &Cells, t: usize) {
     }
 }
 
-/// How many banks of fog there may be in a round of columns.
-const BANKS: i32 = 3;
-
-/// How thick the fog is at a point, from 0 up to 1, without a jump from one to the next. It comes back after
-/// a round of columns.
+/// How thick the fog is at a point, from 0 up to 1, without a jump from one to the next.
 fn bank(seed: i64, x: f64, y: f64) -> f64 {
-    let (x, y) = (x * f64::from(BANKS) / f64::from(ROUND), y / 4.0);
+    let (x, y) = (x / 5.0, y / 4.0);
     let (left, top) = (x.floor(), y.floor());
     let smooth = |v: f64| v * v * (3.0 - 2.0 * v);
     let (dx, dy) = (smooth(x - left), smooth(y - top));
-    let at = |i: i32, j: i32| chance(seed, 7, (left as i32 + i).rem_euclid(BANKS), top as i32 + j);
+    let at = |i: i32, j: i32| chance(seed, 7, left as i32 + i, top as i32 + j);
     let row = |j| at(0, j) * (1.0 - dx) + at(1, j) * dx;
     row(0) * (1.0 - dy) + row(1) * dy
 }
@@ -286,7 +287,7 @@ mod tests {
         for sky in ALL {
             let at = |t| under(&hold, sky, &[], t);
             let still = (1..LOOP).filter(|&t| at(t) == at(t - 1)).count();
-            assert!(still < LOOP * 4 / 5, "{sky:?}: {still}");
+            assert!(still < LOOP * 9 / 10, "{sky:?}: {still}");
             assert!(
                 (0..LOOP).step_by(5).all(|t| at(t) == at(t + LOOP)),
                 "{sky:?}"
@@ -308,7 +309,7 @@ mod tests {
                     .count();
             }
         }
-        assert!(beds.iter().all(|&rings| rings > 10), "{beds:?}");
+        assert!(beds.iter().all(|&rings| rings > 5), "{beds:?}");
     }
 
     #[test]

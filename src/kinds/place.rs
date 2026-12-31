@@ -8,14 +8,9 @@ use crate::screen::{Letter, Place};
 use crate::slots::{Pal, Scope};
 use crate::weather::Weather;
 
-/// Draws the project of `scope` as `place`. There is a skull for each open issue and one of `pals`
-/// at each spot for an agent, as long as the map has spots.
-pub fn draw(place: &Place, scope: &Scope, pals: &[Pal], hero: &Hero) -> Scene {
-    under(Weather::Clear, place, scope, pals, hero)
-}
-
-/// The same under some weather.
-pub fn under(weather: Weather, place: &Place, scope: &Scope, pals: &[Pal], hero: &Hero) -> Scene {
+/// Draws the project of `scope` as `place`, under some weather. There is a skull for each open issue and one
+/// of `pals` at each spot for an agent, as long as the map has spots.
+pub fn draw(place: &Place, weather: Weather, scope: &Scope, pals: &[Pal], hero: &Hero) -> Scene {
     let frames = (0..LOOP).map(|t| moment(place, weather, scope, pals, hero, t));
     Scene {
         frames: frames.collect(),
@@ -68,6 +63,7 @@ mod tests {
     use crate::agents::{AGENTS, Agent};
     use crate::data::{Repo, Snapshot};
     use crate::encode::encode;
+    use crate::font::shape;
     use crate::kinds::check;
     use crate::kinds::tests::{HERO, pals, repo, save, scope};
     use crate::paint::tests::cell;
@@ -105,7 +101,13 @@ mod tests {
         cases.push((repo(long, 128, 2), 1));
         for (name, place) in places() {
             for (repo, agents) in &cases {
-                let scene = draw(&place, &scope(&snapshot, repo), &pals(*agents), &HERO);
+                let scene = draw(
+                    &place,
+                    Weather::Clear,
+                    &scope(&snapshot, repo),
+                    &pals(*agents),
+                    &HERO,
+                );
                 assert_eq!(scene.frames.len(), LOOP, "{name}");
                 check(&scene, &[]);
             }
@@ -232,6 +234,8 @@ mod tests {
             three.iter().zip(pals(3)).map(pal).collect::<Vec<Pal>>()
         });
         let pals: Vec<Vec<Pal>> = pals.collect();
+        // Not what falls, which is soon elsewhere.
+        let trees = ['♣', '♠'].map(|tree| shape(tree).unwrap().index);
         for (name, place) in places() {
             let map = &place.map;
             for (weather, (nth, pals)) in
@@ -254,7 +258,6 @@ mod tests {
                 let figures =
                     [Letter::Foe, Letter::Agent, Letter::Hero].map(|letter| map.spots(letter));
                 let figures = figures.concat();
-                let feet: Cells = figures.iter().map(|&(x, y)| (x, y + 1)).collect();
                 for (x, y) in figures {
                     let ink = grid.get(x, y).unwrap().ink;
                     for y in [y, y + 1] {
@@ -263,14 +266,11 @@ mod tests {
                     for (x, y) in (x - 1..=x + 1).flat_map(|x| (y - 1..=y + 2).map(move |y| (x, y)))
                     {
                         let around = grid.get(x, y).unwrap();
-                        let is_tree = map.at(x, y) == Letter::Wood
-                            && around.glyph != 0
-                            && !feet.contains(&(x, y));
+                        let is_tree = trees.contains(&around.glyph);
                         if weather == Weather::Snow && is_tree {
                             assert_ne!(around.ink, ink, "{what}: a tree at {x}, {y}");
                         }
-                        // But for a firefly.
-                        if weather == Weather::Night && is_tree && around.ink != Ink::GOLD {
+                        if weather == Weather::Night && is_tree {
                             assert!(light(around.ink) < light(ink), "{what}: a tree at {x}, {y}");
                         }
                     }
@@ -306,7 +306,7 @@ mod tests {
             // Each place has two of them.
             for weather in [weather[nth % 4], weather[(nth + 2) % 4]] {
                 let repo = repo(&name, 3, 2);
-                let mut scene = under(weather, &place, &scope(&snapshot, &repo), &pals(3), &HERO);
+                let mut scene = draw(&place, weather, &scope(&snapshot, &repo), &pals(3), &HERO);
                 scene.frames.truncate(48);
                 let gif = encode(&[scene.frames]).unwrap();
                 println!("{name}, {weather:?}: {} KB", gif.len() / 1000);

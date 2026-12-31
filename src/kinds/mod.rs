@@ -115,6 +115,7 @@ pub mod tests {
     use crate::screen::{Library, Of};
     use crate::slots::{Pal, Tongue};
     use crate::story;
+    use crate::weather::Weather;
     use std::fs;
 
     pub const HERO: Hero = Hero {
@@ -195,7 +196,7 @@ pub mod tests {
             scenes.push((format!("titles/{name}"), scene));
         }
         for (name, place) in &library.places {
-            let scene = place::draw(place, &project, &pals(3), &HERO);
+            let scene = place::draw(place, Weather::Clear, &project, &pals(3), &HERO);
             scenes.push((format!("places/{name}"), scene));
         }
         for (name, room) in &library.rooms {

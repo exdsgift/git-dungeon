@@ -31,6 +31,7 @@ pub enum Encounter {
 }
 
 impl Encounter {
+    #[cfg(test)]
     pub const ALL: [Encounter; 6] = [
         Encounter::Merchant,
         Encounter::Trap,
