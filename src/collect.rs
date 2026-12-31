@@ -68,6 +68,17 @@ impl fmt::Display for CollectError {
 
 impl Error for CollectError {}
 
+/// What became of the projects that an earlier run knew.
+#[derive(Debug, Default)]
+pub struct Changes {
+    /// The names in the configuration that GitHub no longer has.
+    pub gone: Vec<String>,
+    /// The old names, each with the one GitHub answers with now.
+    pub moved: Vec<(String, String)>,
+    /// The projects shown that may have had another name, as GitHub did not say.
+    pub unsure: BTreeSet<String>,
+}
+
 /// The most projects shown.
 const PROJECTS: usize = 6;
 /// The days whose commits tell what a person works on.
@@ -108,27 +119,25 @@ const PULL_REQUESTS: &str = "query($login: String!, $after: String) { user(login
 /// Reads what GitHub shows of `login`. `projects` are names as `owner/name`, which always have a
 /// place, and `AUTO`, which fills the others with the repositories of the most recent commits.
 /// `known` are the places of the last snapshot, by project: a name that GitHub no longer has is told
-/// apart, and left out, if it is there, or else it is an error. A project that has another name now comes
-/// with the place it had.
+/// apart, and left out, if it is there, or else it is an error. One without a place may be a project that
+/// had another name, so GitHub is asked about it.
 pub fn collect(
     login: &str,
     projects: &[String],
     known: &BTreeMap<String, String>,
-) -> Result<(Snapshot, Vec<String>), CollectError> {
+) -> Result<(Snapshot, Changes), CollectError> {
     let today = today();
     let from = format!("{}T00:00:00Z", civil_date(today - LATELY));
     let profile = ask(login, PROFILE, &[("login", login), ("from", &from)])?;
     let profile = parse_profile(&profile, login)?;
-    let find = |name: &str| {
-        // A name without an owner is one GitHub does not have either.
-        let (owner, short) = name.split_once('/').unwrap_or(("", name));
-        parse_project(
-            &ask(name, PROJECT, &[("owner", owner), ("name", short)])?,
-            name,
-        )
-    };
+    let find = |name: &str| parse_project(&ask(name, PROJECT, &fields(name))?, name);
     let (repos, gone) = choose(projects, &profile.recent, known, find)?;
-    let places = renamed(&repos, &profile.recent, known, find);
+    // Once is enough: what has no answer is asked again at the next reading.
+    let find = |name: &str| {
+        let answer = ask_once(name, PROJECT, &fields(name));
+        parse_project(&answer.map_err(|(error, _)| error)?, name)
+    };
+    let (moved, unsure) = renamed(&repos, &profile.recent, known, find);
     let (stars, languages) = add_up(&pages(login, "repositories", OWNED, parse_owned)?);
     let pulls = pages(login, "pull requests", PULL_REQUESTS, parse_pulls)?;
     let snapshot = Snapshot {
@@ -141,11 +150,23 @@ pub fn collect(
         languages,
         agents: agents::count(&pulls),
         merged_week: merged_week(&pulls, today),
-        places,
+        places: BTreeMap::new(),
         progress: None,
         seen: None,
+        unsure: None,
     };
-    Ok((snapshot, gone))
+    let changes = Changes {
+        gone,
+        moved,
+        unsure,
+    };
+    Ok((snapshot, changes))
+}
+
+/// What `PROJECT` asks about a name. One without an owner is one GitHub does not have either.
+fn fields(name: &str) -> [(&str, &str); 2] {
+    let (owner, short) = name.split_once('/').unwrap_or(("", name));
+    [("owner", owner), ("name", short)]
 }
 
 /// Asks `gh` one query about an account or a project, and again if the trouble may pass.
@@ -410,35 +431,44 @@ fn choose(
     Ok((chosen, gone))
 }
 
-/// The places of the projects shown that `known` has by an old name, to which GitHub still answers. It
-/// asks only when one of them is not in `known`, and only for the names GitHub did not just tell.
+/// The names in `known` that are old ones, each with that of now, and the projects shown that may have had
+/// another name, as a question had no answer. It asks only while one of the projects shown has no place
+/// in `known`, and only for the names GitHub did not just tell.
 fn renamed(
     shown: &[Repo],
     recent: &[Repo],
     known: &BTreeMap<String, String>,
     find: impl Fn(&str) -> Result<Repo, CollectError>,
-) -> BTreeMap<String, String> {
-    let new = shown.iter().map(|repo| &repo.name);
-    let mut new: BTreeSet<&String> = new.filter(|&name| !known.contains_key(name)).collect();
-    let mut places = BTreeMap::new();
+) -> (Vec<(String, String)>, BTreeSet<String>) {
+    let has_place = |name: &String| known.get(name).is_some_and(|place| !place.is_empty());
+    let new = shown.iter().map(|repo| repo.name.clone());
+    let mut new: BTreeSet<String> = new.filter(|name| !has_place(name)).collect();
     let is_told = |name: &String| shown.iter().chain(recent).any(|repo| repo.name == *name);
-    for (old, place) in known.iter().filter(|(old, _)| !is_told(old)) {
+    let mut old: Vec<&String> = known.keys().filter(|name| !is_told(name)).collect();
+    // The configuration may write the same project in another way, which has no place to bring.
+    old.sort_by_key(|name| !has_place(name));
+    let (mut moved, mut failed) = (Vec::new(), None);
+    for old in old {
         if new.is_empty() {
             break;
         }
         match find(old) {
-            Ok(Repo { name, .. }) if new.remove(&name) => {
-                places.insert(name, place.clone());
+            Ok(Repo { name, .. }) if name != *old => {
+                new.remove(&name);
+                moved.push((old.clone(), name));
             }
             Ok(_) | Err(CollectError::ProjectNotFound(_)) => {}
-            Err(_) => {
-                // Nobody loses a game for this. Any of them may be an old one, so they pass for found.
-                places.extend(new.iter().map(|&name| (name.clone(), String::new())));
-                break;
-            }
+            Err(error) => failed = Some(error),
         }
     }
-    places
+    let Some(error) = failed.filter(|_| !new.is_empty()) else {
+        return (moved, BTreeSet::new());
+    };
+    let names = Vec::from_iter(new.iter().map(String::as_str)).join(", ");
+    // What gh says may take more lines than one.
+    let error = error.to_string().replace(['\r', '\n'], " ");
+    eprintln!("{names} may have had another name, to be asked again at the next reading: {error}");
+    (moved, new)
 }
 
 /// Reads one answer to `OWNED`.
@@ -792,32 +822,46 @@ mod tests {
     }
 
     #[test]
-    fn a_project_with_another_name_brings_its_place() {
+    fn an_old_name_is_told_with_the_one_of_now() {
         let shown = ["a/new", "a/known"].map(|name| find(name).unwrap());
         let recent = [find("a/busy").unwrap()];
-        let place = |name: &str| (name.to_owned(), "tower".to_owned());
-        let known = |old: &str| {
-            let all = [old, "a/busy", "a/known", "paper-guild/ghost"];
-            all.map(place).into_iter().collect::<BTreeMap<_, _>>()
+        let known = |old: &[(&str, &str)]| {
+            let all = [("a/busy", "hold"), ("a/known", "hold")];
+            let all = all.iter().chain(old);
+            all.map(|&(name, place)| (name.to_owned(), place.to_owned()))
+                .collect::<BTreeMap<_, _>>()
         };
-        // GitHub answers to the old name with the new one.
+        let pair = |old: &str, new: &str| (old.to_owned(), new.to_owned());
+        // GitHub answers to the old names with the new one.
         let redirect = |name: &str| match name {
-            "a/old" => find("a/new"),
+            "A/Old" | "a/old" => find("a/new"),
+            "a/lost" => find("a/found"),
             "a/busy" | "a/known" => panic!("{name} is asked for"),
+            "a/down" => Err(CollectError::GhMissing),
             name => find(name),
         };
-        let found = renamed(&shown, &recent, &known("a/old"), redirect);
-        assert_eq!(found, BTreeMap::from([place("a/new")]));
-        // One that nobody ever saw has none.
-        let found = renamed(&shown, &recent, &known("a/other"), redirect);
-        assert!(found.is_empty());
-        // Without a new one nobody asks.
+        let found = |old| renamed(&shown, &recent, &known(old), redirect);
+        let none = BTreeSet::new;
+        // The name with a place first, however the configuration writes it, and then no other.
+        let old = [("A/Old", ""), ("a/lost", ""), ("a/old", "tower")];
+        assert_eq!(found(&old), (vec![pair("a/old", "a/new")], none()));
+        // One that has no place yet may be an old one too.
+        let old = [("a/new", ""), ("a/old", "tower")];
+        assert_eq!(found(&old), (vec![pair("a/old", "a/new")], none()));
+        // Also one that is not shown, so that it is not asked about again.
+        let old = [("a/lost", "tower"), ("paper-guild/ghost", "tower")];
+        assert_eq!(found(&old), (vec![pair("a/lost", "a/found")], none()));
+        // A question that fails does not stop the others.
+        let old = [("a/down", "hold"), ("a/old", "tower")];
+        assert_eq!(found(&old), (vec![pair("a/old", "a/new")], none()));
+        let old = [("a/down", "hold"), ("a/lost", "tower")];
+        let unsure = BTreeSet::from(["a/new".to_owned()]);
+        assert_eq!(found(&old), (vec![pair("a/lost", "a/found")], unsure));
+        // When each one shown has a place nobody asks.
         let nobody = |name: &str| panic!("{name} is asked for");
-        assert!(renamed(&shown[1..], &recent, &known("a/old"), nobody).is_empty());
-        // When GitHub does not say, it is not told as new.
-        let silent = |_: &str| Err(CollectError::GhMissing);
-        let found = renamed(&shown, &recent, &known("a/old"), silent);
-        assert_eq!(found, BTreeMap::from([("a/new".to_owned(), String::new())]));
+        let old = known(&[("a/old", "tower")]);
+        let found = renamed(&shown[1..], &recent, &old, nobody);
+        assert_eq!(found, (vec![], none()));
     }
 
     #[test]

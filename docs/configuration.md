@@ -161,7 +161,7 @@ from the last year, and may be lower, if you delete the branch, rename your acco
 version of git-dungeon that does not know them, or if they are damaged.
 
 Beside them, under `seen`, is what the last games showed: your numbers on the day before, the levels and hearts of
-the agents, the stars and open issues of each project, and the projects whose place nobody has seen yet. It is
+the agents, and of your six projects the stars, the open issues and whether anybody has seen their place yet. It is
 there to tell what is new, and without it, or after the same events as above, nothing is new until the next day.
 
 ## How a fight looks

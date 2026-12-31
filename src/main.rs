@@ -6,7 +6,8 @@ mod docs;
 mod scratch;
 
 use git_dungeon::{
-    CollectError, Config, GIF_FILE, Library, MOMENT, Picture, Snapshot, collect, encode, play, told,
+    Changes, CollectError, Config, GIF_FILE, Library, MOMENT, Picture, Snapshot, collect, encode,
+    play, told,
 };
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -56,9 +57,9 @@ enum Source {
 }
 
 /// What reads a profile from GitHub: a login, the projects to show and the places of those known. It
-/// also tells which of them are gone.
+/// also tells what became of them.
 type Reader =
-    fn(&str, &[String], &BTreeMap<String, String>) -> Result<(Snapshot, Vec<String>), CollectError>;
+    fn(&str, &[String], &BTreeMap<String, String>) -> Result<(Snapshot, Changes), CollectError>;
 
 /// Something the owner of the profile should know, though the game is drawn.
 #[derive(Debug, PartialEq)]
@@ -164,7 +165,7 @@ fn parse(args: &[OsString]) -> Option<Options> {
 fn run(options: &Options, read: Reader) -> Result<String, Box<dyn Error>> {
     let (library, config) = load(options)?;
     let (mut notes, mut is_new) = (Vec::new(), true);
-    let mut new = BTreeSet::new();
+    let (mut new, mut moved) = (BTreeSet::new(), Vec::new());
     let mut snapshot = match &options.source {
         Source::Login(login) => {
             let mut is_known = true;
@@ -173,22 +174,43 @@ fn run(options: &Options, read: Reader) -> Result<String, Box<dyn Error>> {
                 is_known = false;
                 BTreeMap::new()
             });
-            match read(login, &config.projects, &places) {
-                Ok((mut snapshot, gone)) => {
-                    // Those of the projects that had another name.
-                    places.append(&mut snapshot.places);
+            let unsure = kept_part(&options.out, login, "unsure").unwrap_or_default();
+            let mut unsure: BTreeSet<String> = unsure.unwrap_or_default();
+            // The place of these is for now, so the reader looks for an old name of theirs again.
+            let mut known = places.clone();
+            for name in &unsure {
+                known.entry(name.clone()).or_default().clear();
+            }
+            match read(login, &config.projects, &known) {
+                Ok((mut snapshot, changes)) => {
                     // When nobody knows which ones there were, none passes for new.
                     if is_known {
+                        let is_old = |name: &String| {
+                            let is_settled = places.contains_key(name) && !unsure.contains(name);
+                            let is_moved = changes.moved.iter().any(|(_, now)| now == name);
+                            is_settled || is_moved || changes.unsure.contains(name)
+                        };
                         let names = snapshot.repos.iter().map(|repo| repo.name.clone());
-                        new = names.filter(|name| !places.contains_key(name)).collect();
+                        new = names.filter(|name| !is_old(name)).collect();
                     }
+                    for (old, name) in &changes.moved {
+                        let old = places.remove(old).unwrap_or_default();
+                        let place = places.entry(name.clone()).or_default();
+                        if !old.is_empty() && (place.is_empty() || unsure.remove(name)) {
+                            *place = old;
+                        }
+                    }
+                    unsure.retain(|name| !snapshot.repos.iter().any(|repo| repo.name == *name));
+                    unsure.extend(changes.unsure);
+                    snapshot.unsure = Some(unsure).filter(|unsure| !unsure.is_empty());
+                    moved = changes.moved;
                     // What the configuration names was found, now or before: also an old name that
                     // GitHub redirects, and a project after the last one shown.
                     for name in config.projects.iter().filter(|name| name.contains('/')) {
                         places.entry(name.clone()).or_default();
                     }
                     snapshot.places = places;
-                    notes.extend(gone.iter().map(|name| left_out(name)));
+                    notes.extend(changes.gone.iter().map(|name| left_out(name)));
                     snapshot
                 }
                 Err(error) => {
@@ -221,6 +243,7 @@ fn run(options: &Options, read: Reader) -> Result<String, Box<dyn Error>> {
         });
     }
     snapshot.advance();
+    snapshot.rename(&moved);
     snapshot.compare(new);
 
     let mut drawn: Vec<Drawn> = Vec::new();
@@ -470,15 +493,15 @@ mod tests {
         login: &str,
         _: &[String],
         _: &BTreeMap<String, String>,
-    ) -> Result<(Snapshot, Vec<String>), CollectError> {
-        Ok((example(json!({ "login": login })), Vec::new()))
+    ) -> Result<(Snapshot, Changes), CollectError> {
+        Ok((example(json!({ "login": login })), Changes::default()))
     }
 
     fn no_reader(
         login: &str,
         _: &[String],
         _: &BTreeMap<String, String>,
-    ) -> Result<(Snapshot, Vec<String>), CollectError> {
+    ) -> Result<(Snapshot, Changes), CollectError> {
         panic!("{login} is read")
     }
 
@@ -487,7 +510,7 @@ mod tests {
         login: &str,
         _: &[String],
         _: &BTreeMap<String, String>,
-    ) -> Result<(Snapshot, Vec<String>), CollectError> {
+    ) -> Result<(Snapshot, Changes), CollectError> {
         Err(CollectError::GhFailed {
             about: login.to_owned(),
             message: "HTTP 502\n::error::no".to_owned(),
@@ -690,7 +713,12 @@ mod tests {
         let without: Reader = |login, projects, known| {
             assert!(known.contains_key("a/ghost"));
             let (snapshot, _) = reader(login, projects, known)?;
-            Ok((snapshot, vec!["a/ghost".to_owned()]))
+            let gone = vec!["a/ghost".to_owned()];
+            let changes = Changes {
+                gone,
+                ..Changes::default()
+            };
+            Ok((snapshot, changes))
         };
         for _ in 0..2 {
             let report = run(&options("someone --screen title", &out), without).unwrap();
@@ -811,10 +839,10 @@ mod tests {
         login: &str,
         _: &[String],
         _: &BTreeMap<String, String>,
-    ) -> Result<(Snapshot, Vec<String>), CollectError> {
+    ) -> Result<(Snapshot, Changes), CollectError> {
         let mut next = example(json!({ "login": login, "collected": "2026-12-31" }));
         next.repos[0].stars += 1;
-        Ok((next, Vec::new()))
+        Ok((next, Changes::default()))
     }
 
     #[test]
@@ -895,17 +923,79 @@ mod tests {
         // Also one that the configuration names.
         assert_eq!(new(json!(others)), json!(["octo-hero/lantern"]));
         assert_eq!(new(json!("many")), json!([]));
+        fs::remove_dir_all(&out).unwrap();
+    }
 
-        // It had another name, and brings its place.
-        let renamed: Reader = |login, _, _| {
-            let places = json!({ "octo-hero/lantern": "ruins" });
-            let snapshot = example(json!({ "login": login, "places": places }));
-            Ok((snapshot, Vec::new()))
+    #[test]
+    fn a_renamed_project_gets_its_place_back_even_if_github_says_so_late() {
+        let out = scratch("renamed");
+        let projects = "projects = [\"Octo-Hero/Lamp\", \"auto\"]";
+        write(&out, "my.toml", projects);
+        let options = |line: &str| Options {
+            config: Some(out.join("my.toml")),
+            // Without languages there is nothing to draw, which is quick.
+            ..options(&format!("{line} --screen spells"), &out)
         };
-        last(json!(others));
-        run(&options(), renamed).unwrap();
-        assert_eq!(seen(&out)["before"]["new"], json!([]));
-        assert_eq!(places(&out)["octo-hero/lantern"], "ruins");
+        let lantern = || "octo-hero/lantern".to_owned();
+        let kept = |key: &str| {
+            let text = fs::read_to_string(out.join(DATA_FILE)).unwrap();
+            serde_json::from_str::<Value>(&text).unwrap()[key].clone()
+        };
+        let still: Reader = |login, projects, known| {
+            let next = json!({ "login": login, "collected": "2026-12-31", "languages": [] });
+            // It has no place that it could not lose, though it is known.
+            assert!(known.get("octo-hero/lantern").is_none_or(String::is_empty));
+            assert!(known.contains_key("octo-hero/lamp"), "{projects:?}");
+            let unsure = BTreeSet::from(["octo-hero/lantern".to_owned()]);
+            let changes = Changes {
+                unsure,
+                ..Changes::default()
+            };
+            Ok((example(next), changes))
+        };
+        let at_last: Reader = |login, projects, known| {
+            assert!(known.contains_key("Octo-Hero/Lamp"), "{projects:?}");
+            let next = json!({ "login": login, "collected": "2026-12-31", "languages": [] });
+            let pair = |old: &str| (old.to_owned(), "octo-hero/lantern".to_owned());
+            let moved = vec![pair("octo-hero/lamp"), pair("Octo-Hero/Lamp")];
+            let changes = Changes {
+                moved,
+                ..Changes::default()
+            };
+            Ok((example(next), changes))
+        };
+        let first = |late: &[(&str, Reader)]| {
+            let mut last = example(json!({ "login": "someone", "languages": [] }));
+            let rest = last.repos[1..].iter().map(|repo| repo.name.as_str());
+            let rest = rest.chain(["Octo-Hero/Lamp"]);
+            last.places = rest
+                .map(|name| (name.to_owned(), "tower".to_owned()))
+                .collect();
+            last.places
+                .insert("Octo-Hero/Lamp".to_owned(), String::new());
+            last.places
+                .insert("octo-hero/lamp".to_owned(), "ruins".to_owned());
+            write(&out, DATA_FILE, serde_json::to_string(&last).unwrap());
+            for (line, read) in late {
+                run(&options(line), *read).unwrap();
+                // A place it had for a day is not the one it had.
+                assert_eq!(kept("unsure"), json!([lantern()]), "{line}");
+                assert!(places(&out).contains_key("octo-hero/lamp"));
+                assert_ne!(places(&out)[&lantern()], "ruins");
+            }
+            run(&options("someone"), at_last).unwrap();
+            assert_eq!(kept("unsure"), Value::Null);
+            assert_eq!(places(&out)[&lantern()], "ruins");
+            // The old name is never asked about again, and the configuration keeps its own.
+            assert!(!places(&out).contains_key("octo-hero/lamp"));
+            assert_eq!(places(&out)["Octo-Hero/Lamp"], "");
+        };
+        first(&[]);
+        first(&[
+            ("someone", still),
+            ("--turn 0", no_reader),
+            ("someone", still),
+        ]);
         fs::remove_dir_all(&out).unwrap();
     }
 

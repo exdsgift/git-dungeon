@@ -196,6 +196,7 @@ impl Person {
             places: BTreeMap::new(),
             progress: None,
             seen: None,
+            unsure: None,
         }
     }
 

@@ -3,7 +3,7 @@
 use crate::news::Seen;
 use crate::progress::{Progress, if_whole};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const SECONDS_PER_DAY: u64 = 86_400;
@@ -39,6 +39,14 @@ pub struct Snapshot {
     /// earlier run left.
     #[serde(default, deserialize_with = "if_whole")]
     pub seen: Option<Seen>,
+    /// The projects that may have had another name, as GitHub did not say. It is asked again, and the
+    /// place they have now gives way to that of the old name.
+    #[serde(
+        default,
+        deserialize_with = "if_whole",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub unsure: Option<BTreeSet<String>>,
 }
 
 /// One day of the contribution calendar.

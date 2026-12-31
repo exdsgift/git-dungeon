@@ -67,7 +67,7 @@ struct Marks {
     streak: u32,
     /// Those of the last reading, by id.
     agents: BTreeMap<String, Agent>,
-    /// Each as it was when a game last showed it, by name.
+    /// Those of the last reading, as they were when a game last showed them, by name.
     projects: BTreeMap<String, Project>,
     /// Those of the last reading whose place nobody has seen yet, by name.
     new: BTreeSet<String>,
@@ -94,6 +94,23 @@ pub struct Told {
 }
 
 impl Snapshot {
+    /// Gives what `seen` has by an old name to the one of now.
+    pub fn rename(&mut self, moved: &[(String, String)]) {
+        let Some(Seen { before, after, .. }) = &mut self.seen else {
+            return;
+        };
+        for marks in before.iter_mut().chain([after]) {
+            for (old, name) in moved {
+                if let Some(seen) = marks.projects.remove(old) {
+                    marks.projects.entry(name.clone()).or_insert(seen);
+                }
+                if marks.new.remove(old) {
+                    marks.new.insert(name.clone());
+                }
+            }
+        }
+    }
+
     /// Goes on from what the games before this one left in `seen`. What there is to compare with changes
     /// with the day of the reading alone, so all the games of a day have the same news. `new` are the
     /// names of the projects nobody had ever seen.
@@ -122,9 +139,15 @@ impl Snapshot {
         let mut waiting = facts(self);
         waiting.retain(|one| !games.iter().any(|game| game.news.contains(one)));
         let come = self.come();
-        let Some(Seen { after, .. }) = &mut self.seen else {
+        let Some(Seen { before, after, .. }) = &mut self.seen else {
             return;
         };
+        // One that is not in the reading may be private now, and the file is public.
+        let is_read = |name: &String| self.repos.iter().any(|repo| repo.name == *name);
+        for marks in before.iter_mut().chain([&mut *after]) {
+            marks.projects.retain(|name, _| is_read(name));
+            marks.new.retain(is_read);
+        }
         (after.floor, after.level, after.streak) = (come.floor, come.level, come.streak);
         let agent = |used: &Usage| {
             let id = &used.agent;
@@ -665,26 +688,53 @@ mod tests {
     }
 
     #[test]
-    fn what_waits_for_a_screen_that_never_comes_does_not_pile_up() {
-        let mut snapshot = after(|_| ());
-        for day in 0..100 {
-            // Every day another project and another agent, and all the agents rise.
-            let new = format!("a/{day}");
-            snapshot = next(snapshot, |snapshot| {
-                snapshot.repos[5].name.clone_from(&new);
-                snapshot.agents[8].agent = format!("agent-{day}");
-                for used in &mut snapshot.agents {
-                    used.pull_requests += 50;
-                    used.merged += 50;
-                }
-                snapshot.advance();
-            });
-            snapshot.compare(BTreeSet::from([new]));
-            snapshot.remember(&[game("chart", day, &snapshot)]);
+    fn what_waits_for_a_project_goes_with_its_name() {
+        let mut snapshot = after(|marks| project(marks, 1).stars = 50);
+        let names = [1, 2].map(|at| snapshot.repos[at].name.clone());
+        snapshot.compare(BTreeSet::from([names[1].clone()]));
+        snapshot.remember(&[game(GAME, 0, &snapshot)]);
+        let moved = names.map(|name| (name.clone(), format!("{name}-2")));
+        for (at, (_, name)) in (1..).zip(&moved) {
+            snapshot.repos[at].name.clone_from(name);
         }
-        let marks = &snapshot.seen.as_ref().unwrap().after;
-        assert_eq!((marks.agents.len(), marks.projects.len()), (9, 6));
-        assert_eq!(marks.new, BTreeSet::from(["a/99".to_owned()]));
+        snapshot.rename(&moved);
+        assert_eq!(facts(&next(snapshot, |_| ())), [New(2), Star(1)]);
+    }
+
+    #[test]
+    fn what_waits_for_a_screen_that_never_comes_does_not_pile_up() {
+        let show = &Config::default().pictures[0].show.join(" ");
+        // Three of them are still there at the end.
+        let last = vec!["a/97", "a/98", "a/99"];
+        for (show, waiting) in [("chart", last), (show, vec![])] {
+            let mut snapshot = after(|_| ());
+            for day in 0..100 {
+                // Every day another project in place of one that was shown, and another agent, and all
+                // the agents rise.
+                let new = format!("a/{day}");
+                snapshot = next(snapshot, |snapshot| {
+                    snapshot.repos[(day * 2 % 6) as usize].name.clone_from(&new);
+                    snapshot.agents[8].agent = format!("agent-{day}");
+                    for used in &mut snapshot.agents {
+                        used.pull_requests += 50;
+                        used.merged += 50;
+                    }
+                    snapshot.advance();
+                });
+                snapshot.compare(BTreeSet::from([new]));
+                snapshot.remember(&[game(show, day, &snapshot)]);
+                let names: Vec<&String> = snapshot.repos.iter().map(|repo| &repo.name).collect();
+                let Seen { before, after, .. } = snapshot.seen.as_ref().unwrap();
+                for marks in before.iter().chain([after]) {
+                    let kept = marks.projects.keys().chain(&marks.new);
+                    let mut gone = kept.filter(|name| !names.contains(name));
+                    assert_eq!(gone.next(), None, "{show} {day}");
+                }
+                assert_eq!(after.agents.len(), 9);
+            }
+            let new = &snapshot.seen.as_ref().unwrap().after.new;
+            assert_eq!(new.iter().collect::<Vec<_>>(), waiting, "{show}");
+        }
     }
 
     #[test]

@@ -33,7 +33,7 @@ mod story;
 #[cfg(test)]
 mod year;
 
-pub use collect::{CollectError, collect};
+pub use collect::{Changes, CollectError, collect};
 pub use config::{Config, GIF_FILE, Picture};
 pub use data::{Repo, Snapshot};
 pub use encode::{MOMENT, encode};
