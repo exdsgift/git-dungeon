@@ -25,10 +25,11 @@ All notable changes to git-dungeon are recorded here, following
   comes along, with a line at the bottom that says what it is. Nobody is hurt, the star is
   the same, and no two games running have the same one. In a room of yours it comes only
   where there is space for it, and moves nothing.
-- Weather over the places: half of the games are clear, the others have rain, snow, fog or
-  night, one for the whole game. A game with a new place, a new floor or a best day is clear. Snow is likelier from December to February, by the date of
-  the reading. `--screen`, and the names `places/NAME` and `rooms/NAME`, always show the
-  plain place and room.
+- Weather over the places: half of the games are clear, the others have rain, snow, fog
+  or night, one for the whole game. A game with a new place, a new floor, a best day or
+  a milestone of the streak is clear. Snow is likelier from December to February, by the
+  date of the reading. `--screen`, and the names `places/NAME` and `rooms/NAME`, always
+  show the plain place and room.
 - What is new since the last game happens in this one, two things at most: a star falls by the
   chest of its project, the party beats the skull of an issue that was closed, a new floor has
   its stairs, the door of a new project's place opens, levels go up and hearts fill on the
@@ -140,11 +141,12 @@ All notable changes to git-dungeon are recorded here, following
 - A project named in `projects` that is deleted or made private no longer stops the game:
   it is left out with a warning, if an earlier run found it. One that was never found is
   still an error, as it is probably a typing mistake.
-- In the library, `collect` also takes the places of the projects known, and also returns
-  what became of them: the names that are gone, and those that changed. `Snapshot` has `progress`, what an earlier run left,
-  and `advance`, which goes on from it. It also has `seen`, with `compare` before the games of
-  a run and `remember` after them, which takes what `play` now returns besides the pictures:
-  what the game told of what is new.
+- In the library, `collect` also takes the places of the projects known, and also
+  returns what became of them: the names that are gone, and those that changed.
+  `Snapshot` has `progress`, what an earlier run left, and `advance`, which goes on from
+  it. It also has `seen`, with `compare` before the games of a run and `remember` after
+  them, which takes what `play` now returns besides the pictures: what the game told of
+  what is new.
 
 ## [0.1.0] - 2026-12-30
 
