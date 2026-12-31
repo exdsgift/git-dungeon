@@ -2,7 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::time::{SystemTime, UNIX_EPOCH};
 
+const SECONDS_PER_DAY: u64 = 86_400;
 const DAYS_FROM_YEAR_ZERO_TO_EPOCH: i64 = 719_468;
 const DAYS_PER_ERA: i64 = 146_097;
 
@@ -10,9 +12,9 @@ const DAYS_PER_ERA: i64 = 146_097;
 /// place.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Snapshot {
-    pub(crate) login: String,
+    pub login: String,
     /// The day the data was read, as `YYYY-MM-DD`.
-    pub(crate) collected: String,
+    pub collected: String,
     /// The year the account was created.
     pub(crate) created: u16,
     pub(crate) stars: u32,
@@ -81,6 +83,11 @@ impl Snapshot {
         &self.days[self.days.len().saturating_sub(7)..]
     }
 
+    /// How many days ago the data was read, in UTC, or `None` when `collected` is no date.
+    pub fn age(&self) -> Option<i64> {
+        Some(today() - day_number(&self.collected)?)
+    }
+
     /// An invented profile, to draw without reading GitHub.
     pub fn example() -> Snapshot {
         serde_json::from_str(include_str!("../assets/example.json"))
@@ -113,6 +120,12 @@ impl Snapshot {
             }
         }
     }
+}
+
+/// Whole days from 1970-01-01 to now, in UTC.
+pub fn today() -> i64 {
+    let elapsed = SystemTime::now().duration_since(UNIX_EPOCH);
+    elapsed.map_or(0, |elapsed| (elapsed.as_secs() / SECONDS_PER_DAY) as i64)
 }
 
 /// The days from 1970-01-01 to a `YYYY-MM-DD` date, or `None` when it is no date.
@@ -254,6 +267,19 @@ mod tests {
         ] {
             assert_eq!(day_number(wrong), None, "{wrong}");
         }
+    }
+
+    #[test]
+    fn a_snapshot_knows_how_old_it_is() {
+        let mut snapshot = Snapshot::example();
+        // The day may change while this runs.
+        let around = |age: i64| age..=age + 1;
+        for age in [0, 7, 400] {
+            snapshot.collected = civil_date(today() - age);
+            assert!(around(age).contains(&snapshot.age().unwrap()), "{age}");
+        }
+        snapshot.collected = "yesterday".to_owned();
+        assert_eq!(snapshot.age(), None);
     }
 
     #[test]

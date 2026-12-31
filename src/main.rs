@@ -24,6 +24,8 @@ const DATA_FILE: &str = "dungeon.json";
 /// Where the configuration and the screens of one's own are, if there are any.
 const CONFIG_FILE: &str = "dungeon.toml";
 const SCREENS_DIR: &str = "dungeon";
+/// The days after which a snapshot played in place of a new one is old.
+const OLD: i64 = 7;
 
 /// What the command line asks for.
 #[derive(Debug)]
@@ -52,8 +54,18 @@ enum Source {
     Example,
 }
 
-/// What reads a profile from GitHub: a login, and the projects to show.
-type Reader = fn(&str, &[String]) -> Result<Snapshot, CollectError>;
+/// What reads a profile from GitHub: a login, the projects to show and the places of those known. It
+/// also tells which of them are gone.
+type Reader =
+    fn(&str, &[String], &BTreeMap<String, String>) -> Result<(Snapshot, Vec<String>), CollectError>;
+
+/// Something the owner of the profile should know, though the game is drawn.
+#[derive(Debug, PartialEq)]
+struct Note {
+    text: String,
+    /// Whether it has waited for too long.
+    is_old: bool,
+}
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
@@ -93,7 +105,8 @@ fn usage() -> String {
          small game that plays itself, and DIR/{DATA_FILE}, what was read. Prints the projects\n\
          and the screens as Markdown. Without LOGIN it draws again from DIR/{DATA_FILE}, reading\n\
          nothing from the network; with --example it draws an invented profile. LOGIN comes\n\
-         before the options and does not go with --example.\n\n\
+         before the options and does not go with --example. If GitHub cannot be read, it draws\n\
+         from DIR/{DATA_FILE} and says so.\n\n\
          FILE says what to show and how, FOLDER holds screens of your own; {CONFIG_FILE} and\n\
          {SCREENS_DIR}, if they are there, when not given. N, 0 by default, is the number of the\n\
          game: each one has the next projects. NAME draws one screen alone, by the name of its\n\
@@ -148,20 +161,34 @@ fn parse(args: &[OsString]) -> Option<Options> {
 /// it all. Returns what to tell about it. Until everything is drawn nothing is written.
 fn run(options: &Options, read: Reader) -> Result<String, Box<dyn Error>> {
     let (library, config) = load(options)?;
+    let (mut notes, mut is_new) = (Vec::new(), true);
     let mut snapshot = match &options.source {
         Source::Login(login) => {
             let places = kept_places(&options.out).unwrap_or_else(|problem| {
                 eprintln!("{problem}; the projects get new places");
                 BTreeMap::new()
             });
-            let mut snapshot = read(login, &config.projects)?;
-            snapshot.places = places;
-            snapshot
+            match read(login, &config.projects, &places) {
+                Ok((mut snapshot, gone)) => {
+                    snapshot.places = places;
+                    notes.extend(gone.iter().map(|name| left_out(name)));
+                    snapshot
+                }
+                Err(error) => {
+                    let (last, note) = last_read(&options.out, login, error)?;
+                    notes.push(note);
+                    is_new = false;
+                    last
+                }
+            }
         }
         Source::Again => read_json::<Snapshot>(&options.out.join(DATA_FILE))
             .map_err(|problem| format!("{problem}; give a LOGIN"))?,
         Source::Example => Snapshot::example(),
     };
+    for note in &notes {
+        eprintln!("{}", note.text);
+    }
     config.settle(&library, &mut snapshot);
 
     let mut drawn: Vec<Drawn> = Vec::new();
@@ -183,7 +210,8 @@ fn run(options: &Options, read: Reader) -> Result<String, Box<dyn Error>> {
     let data = options.out.join(DATA_FILE);
     if options.source == Source::Example && data.exists() {
         eprintln!("left {} as it was, without the example", data.display());
-    } else {
+    } else if is_new {
+        // An older one stays as it was, so that its date tells how old it is.
         let json = serde_json::to_string_pretty(&snapshot)? + "\n";
         replace_file(&options.out, DATA_FILE, json.as_bytes())?;
     }
@@ -191,7 +219,58 @@ fn run(options: &Options, read: Reader) -> Result<String, Box<dyn Error>> {
         replace_file(&options.out, file, gif)?;
     }
 
-    Ok(report(&snapshot, &drawn))
+    Ok(report(&notes, &snapshot, &drawn))
+}
+
+/// The snapshot of an earlier run, to play when `login` could not be read, and what to say of it.
+/// Without one of the same account that can be read, or when the mistake is the person's to correct, it
+/// is the error.
+fn last_read(
+    out: &Path,
+    login: &str,
+    error: CollectError,
+) -> Result<(Snapshot, Note), CollectError> {
+    if let CollectError::AccountNotFound(_) | CollectError::ProjectNotFound(_) = error {
+        return Err(error);
+    }
+    let last = read_json::<Snapshot>(&out.join(DATA_FILE)).ok();
+    let last = last.filter(|last| last.login.eq_ignore_ascii_case(login));
+    match last.and_then(|last| Some((last.age()?, last))) {
+        Some((age, last)) => {
+            let note = not_read(&error, &last.collected, age);
+            Ok((last, note))
+        }
+        None => Err(error),
+    }
+}
+
+/// Says that the game is of a profile read `age` days ago.
+fn not_read(error: &CollectError, collected: &str, age: i64) -> Note {
+    let is_old = age > OLD;
+    let since = if is_old {
+        format!(", more than {OLD} days ago")
+    } else {
+        String::new()
+    };
+    // What gh says may take more lines than one.
+    let error = error.to_string().replace(['\r', '\n'], " ");
+    let text = format!(
+        "GitHub could not be read, so this game shows the profile as it was on {collected}{since}: \
+         {error}"
+    );
+    Note { text, is_old }
+}
+
+/// Says that a project the configuration names is gone.
+fn left_out(name: &str) -> Note {
+    let text = format!(
+        "{name} is no longer a public project on GitHub, so it is left out; take it out of projects \
+         in the configuration"
+    );
+    Note {
+        text,
+        is_old: false,
+    }
 }
 
 /// A picture: its file, the screens in it, how long they last and the GIF.
@@ -202,10 +281,16 @@ struct Drawn<'a> {
     gif: Vec<u8>,
 }
 
-/// The projects with their places and the pictures, as Markdown. A picture names its screens as one
-/// asks for them, and the table says whose places they are.
-fn report(snapshot: &Snapshot, drawn: &[Drawn]) -> String {
-    let mut report = "| Project | Stars | Issues | Place |\n| --- | --- | --- | --- |\n".to_owned();
+/// The notes, the projects with their places and the pictures, as Markdown. A picture names its
+/// screens as one asks for them, and the table says whose places they are. The Action looks for the
+/// lines of the notes and of the pictures.
+fn report(notes: &[Note], snapshot: &Snapshot, drawn: &[Drawn]) -> String {
+    let mut report = String::new();
+    for Note { text, is_old } in notes {
+        let kind = if *is_old { "CAUTION" } else { "WARNING" };
+        report += &format!("> [!{kind}]\n> {text}\n\n");
+    }
+    report += "| Project | Stars | Issues | Place |\n| --- | --- | --- | --- |\n";
     for repo in &snapshot.repos {
         let (name, place) = (&repo.name, &snapshot.places[&repo.name]);
         let (stars, issues) = (repo.stars, repo.issues);
@@ -308,12 +393,32 @@ mod tests {
     }
 
     /// Reads the example as if it were on GitHub.
-    fn reader(login: &str, _: &[String]) -> Result<Snapshot, CollectError> {
-        Ok(example(json!({ "login": login })))
+    fn reader(
+        login: &str,
+        _: &[String],
+        _: &BTreeMap<String, String>,
+    ) -> Result<(Snapshot, Vec<String>), CollectError> {
+        Ok((example(json!({ "login": login })), Vec::new()))
     }
 
-    fn no_reader(login: &str, _: &[String]) -> Result<Snapshot, CollectError> {
+    fn no_reader(
+        login: &str,
+        _: &[String],
+        _: &BTreeMap<String, String>,
+    ) -> Result<(Snapshot, Vec<String>), CollectError> {
         panic!("{login} is read")
+    }
+
+    /// A GitHub that does not answer.
+    fn down(
+        login: &str,
+        _: &[String],
+        _: &BTreeMap<String, String>,
+    ) -> Result<(Snapshot, Vec<String>), CollectError> {
+        Err(CollectError::GhFailed {
+            about: login.to_owned(),
+            message: "HTTP 502\n::error::no".to_owned(),
+        })
     }
 
     /// The names and the contents of the files in a folder.
@@ -394,6 +499,114 @@ mod tests {
         let none = run(&options("--screen title", &out), no_reader).unwrap_err();
         assert!(none.to_string().contains(&path), "{none}");
         assert!(!out.exists());
+    }
+
+    #[test]
+    fn without_github_the_game_goes_on_from_the_last_snapshot() {
+        let out = scratch("without-github");
+        // A day to come, as the clock may be wrong: it is not old.
+        let last = example(json!({ "login": "Someone", "collected": "9999-12-31" }));
+        let before = serde_json::to_string(&last).unwrap();
+        write(&out, DATA_FILE, &before);
+        let place = |turn| options(&format!("someone --screen place --turn {turn}"), &out);
+        let reports = [0, 1].map(|turn| run(&place(turn), down).unwrap());
+        for report in &reports {
+            let said = "> [!WARNING]\n> GitHub could not be read, so this game shows the profile as \
+                        it was on 9999-12-31: gh api failed while reading someone: HTTP 502 \
+                        ::error::no\n\n| Project |";
+            assert!(report.starts_with(said), "{report}");
+            assert!(report.contains("\n- `dungeon.gif`: places/"), "{report}");
+        }
+        // It is the game of this turn, not the last one again.
+        assert_ne!(reports[0].lines().last(), reports[1].lines().last());
+        // The date still tells how old it is.
+        let written = files(&out);
+        assert_eq!(written[OsStr::new(DATA_FILE)], before.as_bytes());
+        assert_eq!(written.len(), 2);
+
+        let last = example(json!({ "login": "someone", "collected": "2026-01-01" }));
+        write(&out, DATA_FILE, serde_json::to_string(&last).unwrap());
+        let report = run(&place(0), down).unwrap();
+        assert!(report.starts_with("> [!CAUTION]\n> GitHub"), "{report}");
+        // Once it answers again there is nothing to say.
+        let report = run(&place(0), reader).unwrap();
+        assert!(report.starts_with("| Project |"), "{report}");
+        fs::remove_dir_all(&out).unwrap();
+    }
+
+    #[test]
+    fn a_snapshot_is_old_after_seven_days() {
+        let note = |age| not_read(&CollectError::GhMissing, "2026-12-20", age);
+        assert_eq!(
+            [-1, 0, 7, 8].map(|age| note(age).is_old),
+            [false, false, false, true]
+        );
+        assert!(
+            note(8)
+                .text
+                .contains("on 2026-12-20, more than 7 days ago: gh not found")
+        );
+    }
+
+    #[test]
+    fn without_github_only_a_snapshot_of_the_same_account_is_played() {
+        let out = scratch("not-played");
+        let someone = |changes: Value| {
+            let mut last = serde_json::to_value(example(json!({ "login": "someone" }))).unwrap();
+            for (key, value) in changes.as_object().unwrap() {
+                last[key] = value.clone();
+            }
+            last.to_string()
+        };
+        let title = options("someone --screen title", &out);
+        let gone: Reader = |login, _, _| Err(CollectError::AccountNotFound(login.to_owned()));
+        let typing: Reader = |_, _, _| Err(CollectError::ProjectNotFound("a/b".to_owned()));
+        for (last, read, cause) in [
+            (None, down as Reader, "HTTP 502"),
+            (Some("{ \"login\": ".to_owned()), down, "HTTP 502"),
+            (
+                Some(someone(json!({ "login": "another" }))),
+                down,
+                "HTTP 502",
+            ),
+            (Some(someone(json!({ "days": "many" }))), down, "HTTP 502"),
+            (
+                Some(someone(json!({ "collected": "lately" }))),
+                down,
+                "HTTP 502",
+            ),
+            // These two are the person's to correct.
+            (Some(someone(json!({}))), gone, "no user named someone"),
+            (Some(someone(json!({}))), typing, "no public project named"),
+        ] {
+            if let Some(last) = last {
+                write(&out, DATA_FILE, last);
+            }
+            let before = files(&out);
+            let error = run(&title, read).unwrap_err().to_string();
+            assert!(error.contains(cause), "{error}");
+            assert!(files(&out) == before, "{cause}");
+        }
+        fs::remove_dir_all(&out).unwrap();
+    }
+
+    #[test]
+    fn a_project_that_is_gone_is_told_and_its_place_stays_known() {
+        let out = scratch("gone");
+        let old = example(json!({ "places": { "a/ghost": "tower" } }));
+        write(&out, DATA_FILE, serde_json::to_string(&old).unwrap());
+        // It must be known at every run, not only at the first one without it.
+        let without: Reader = |login, projects, known| {
+            assert!(known.contains_key("a/ghost"));
+            let (snapshot, _) = reader(login, projects, known)?;
+            Ok((snapshot, vec!["a/ghost".to_owned()]))
+        };
+        for _ in 0..2 {
+            let report = run(&options("someone --screen title", &out), without).unwrap();
+            let said = "> [!WARNING]\n> a/ghost is no longer a public project on GitHub";
+            assert!(report.starts_with(said), "{report}");
+        }
+        fs::remove_dir_all(&out).unwrap();
     }
 
     #[test]
@@ -538,7 +751,7 @@ mod tests {
             assert!(error.contains(cause), "{error}");
             assert!(files(&out) == before, "{cause}");
         }
-        let nobody: Reader = |login, _| Err(CollectError::AccountNotFound(login.to_owned()));
+        let nobody: Reader = |login, _, _| Err(CollectError::AccountNotFound(login.to_owned()));
         let config = path("right.toml");
         assert!(run(&Options { config, ..login() }, nobody).is_err());
         assert!(files(&out) == before);
