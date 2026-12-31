@@ -137,3 +137,23 @@ runs:
         if ! grep -q '^- `' <<< "$report"; then
           echo "::warning title=git-dungeon drew no picture::The public profile of $DUNGEON_LOGIN has no data for the screens asked for. Add title to show in dungeon.toml; that one can always be drawn"
         fi
+    # GitHub turns off the scheduled workflows of a public repository after 60 days
+    # without activity. Nothing here may fail the job, which has its picture by now.
+    - name: Keep the daily runs of this workflow on
+      shell: bash
+      env:
+        # The permission is one of the workflow's own token, whatever token reads the profile.
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        # OWNER/REPOSITORY/.github/workflows/FILE@refs/heads/BRANCH
+        file=${GITHUB_WORKFLOW_REF%@refs/*}
+        file=${file##*/}
+        if ! said=$(gh api --method PUT \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/$file/enable" 2>&1); then
+          echo "$said"
+          case "$said" in
+            *"HTTP 403"*) why="Add actions: write under permissions in $file, as the example workflow of git-dungeon has it" ;;
+            *) why="GitHub did not take the request; the next run tries again" ;;
+          esac
+          echo "::notice title=git-dungeon could not keep its daily runs on::$why. GitHub turns off scheduled workflows after 60 days without activity in a repository"
+        fi

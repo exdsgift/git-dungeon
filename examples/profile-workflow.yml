@@ -15,6 +15,9 @@ on:
 
 permissions:
   contents: write
+  # To ask GitHub to keep this workflow on: it turns off scheduled ones after 60 days
+  # without activity in a repository.
+  actions: write
 
 jobs:
   dungeon:

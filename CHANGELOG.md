@@ -6,6 +6,14 @@ All notable changes to git-dungeon are recorded here, following
 
 ## [Unreleased]
 
+### Added
+
+- After drawing, the Action asks GitHub to keep the workflow on, as GitHub turns off
+  scheduled workflows after 60 days without activity in a repository. This takes the
+  permission `actions: write`, which the example workflow now has: if you copied it
+  before, copy it again. Without the permission the run says so and goes on. GitHub
+  does not document whether this starts the 60 days again.
+
 ### Changed
 
 - A passing trouble at GitHub or on the network no longer costs the day's picture: a
