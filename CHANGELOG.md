@@ -12,8 +12,9 @@ The game follows your work more closely, and is another one each day. What your 
 decides how the fight ends, you go down floors and up levels, and chance gives each game its
 rooms, encounters, weather, foes and loot. It also goes on when GitHub cannot be read.
 
-If you copied the example workflow, three lines of it are new: see `actions: write`,
-`timeout-minutes` and `id: game` below. The game works without them.
+If you copied the example workflow, it has changed: see `actions: write`, `timeout-minutes`,
+`id: game` with its new last step, and the publishing of `dungeon.json` below. The game works
+without these changes.
 
 ### Added
 
@@ -48,7 +49,7 @@ If you copied the example workflow, three lines of it are new: see `actions: wri
   none, and neither has what is asked for by its name.
 - The slots `{streak}`, `{floor}` and `{agent.level}`, for screens of your own: the days
   with contributions since the last seven empty ones in a row, a floor for every seven
-  of those days, and the level of an agent, from the pull requests it signed. Floors and
+  days with contributions, and the level of an agent, from the pull requests it signed. Floors and
   levels never go down.
 - Zones: every ten floors the rooms change their colours, from caves to roots, ice and
   embers, and then from the caves again. It holds for every room, yours too: rock, walls,

@@ -31,7 +31,7 @@ You do your work as always, and the game follows it:
 | What you did decides                                | Chance decides                                       |
 | --------------------------------------------------- | ---------------------------------------------------- |
 | How the fight of the week ends, blow by blow        | How the foe looks, and what it leaves when it falls  |
-| Your level, your streak and the floor you are on    | The room inside each place, a new one in every game  |
+| Your level, your streak and the floor you are on    | The room inside each place, nearly always a new one  |
 | Who is in your party, and at what level             | Rain, snow, fog or night over the places             |
 | What is new: a star, an issue closed, another floor | Whom you meet on the way                             |
 
@@ -167,7 +167,7 @@ before your eyes, and the blow of your best day in eight weeks is of gold. Two a
 
 ## Places
 
-Every project gets one of these, and keeps it. You see it from above, then the party goes in.
+Every project gets one of these, and keeps it while you work on it. You see it from above, then the party goes in.
 
 <table>
   <tr>
@@ -188,7 +188,7 @@ Every project gets one of these, and keeps it. You see it from above, then the p
   <img src="docs/rooms.gif" width="840" alt="Six rooms, each deeper than the one before: a merchant in the caves of floor 6, a trap among the roots of floor 16, a secret passage in the ice of floor 26, a fountain in the embers of floor 36, a chest that bites in the caves of floor 46 and an animal that comes along on floor 56" />
 </p>
 
-The room is a new one each time: a hall, a cave or twin chambers, a library, a crypt or a garden, with a
+The room is nearly always a new one: a hall, a cave or twin chambers, a library, a crypt or a garden, with a
 chest to find. In about half of the games the party meets something in it: a merchant, a trap, a secret passage,
 a fountain, a chest that bites, or an animal that comes along.
 
