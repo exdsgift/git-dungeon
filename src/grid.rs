@@ -56,6 +56,14 @@ impl Grid {
         };
     }
 
+    /// Changes the two colours of a cell, each by itself.
+    pub(crate) fn dye(&mut self, x: i32, y: i32, into: impl Fn(Ink) -> Ink) {
+        if let Some(at) = Self::at(x, y) {
+            let cell = &mut self.cells[at];
+            (cell.ink, cell.ground) = (into(cell.ink), into(cell.ground));
+        }
+    }
+
     /// Writes `text` rightwards from a cell, one character a cell.
     pub(crate) fn say(&mut self, x: i32, y: i32, text: &str, ink: Ink, ground: Ink) {
         for (x, c) in (x..).zip(letters(text)) {

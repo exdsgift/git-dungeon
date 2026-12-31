@@ -91,6 +91,7 @@ mod tests {
     use crate::paint::tests::cell;
     use crate::screen::{Library, Tint};
     use crate::story::room::visit;
+    use crate::weather::Weather;
 
     /// What a row of the screen says at a moment, as cells.
     fn row(one: &Text, y: i32, repo: &Repo, t: usize) -> Vec<Option<Cell>> {
@@ -397,7 +398,7 @@ say = "!"
         let room = &library.rooms["x"];
         let visit = visit(room, repo.stars);
         for scene in [
-            place::draw(&library.places["x"], &scope, &[], &HERO),
+            place::draw(&library.places["x"], Weather::Clear, &scope, &[], &HERO),
             room::draw(room, &visit, &scope, &[], &HERO, 0, 1),
         ] {
             let grid = &scene.frames[5];

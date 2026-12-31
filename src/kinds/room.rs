@@ -1,10 +1,11 @@
 //! A project as a room in the tunnels, which the party walks through.
 
-use super::{Hero, Scene};
+use super::{Hero, Scene, encounter};
+use crate::encounter::Encounter;
 use crate::grid::Grid;
 use crate::paint;
 use crate::palette::Ink;
-use crate::screen::{Letter, Map, Room};
+use crate::screen::{Letter, Map, Place, Room};
 use crate::slots::{Pal, Scope};
 use crate::story::room::Visit;
 
@@ -12,7 +13,7 @@ use crate::story::room::Visit;
 const REST: usize = 20;
 
 /// How many moments after they stop the chest opens.
-const OPENS: usize = 3;
+pub const OPENS: usize = 3;
 
 /// Where the minimap has its projects, in their order: the second row goes back.
 const MINIMAP: [(i32, i32); 6] = [(1, 1), (2, 1), (3, 1), (3, 2), (2, 2), (1, 2)];
@@ -49,25 +50,17 @@ pub fn alone(room: &Room, visit: &Visit, mut scene: Scene) -> Scene {
         paint::dark(&mut scene.frames[t], room.place.seed, share);
     }
     // Whoever turns animations off sees the first picture only: not the dark, but the open chest.
-    scene.frames.rotate_left(visit.stop * 2 + OPENS);
+    let bites = if is_mimic(room) { encounter::BITES } else { 0 };
+    scene.frames.rotate_left(visit.stop * 2 + OPENS + bites);
     scene
 }
 
+fn is_mimic(room: &Room) -> bool {
+    let meeting = room.meeting.as_ref();
+    meeting.is_some_and(|meeting| meeting.encounter == Encounter::Mimic)
+}
+
 fn moment(room: &Room, visit: &Visit, scope: &Scope, pals: &[Pal], hero: &Hero, t: usize) -> Grid {
-    let place = &room.place;
-    let (map, seed) = (&place.map, place.seed);
-    let skulls = super::skulls(map, scope);
-    let (left, top) = room.chest;
-    // In the tunnels shadows fall straight down, and the party casts none.
-    let shaded = skulls.iter().map(|&(spot, _)| spot).chain([room.chest]);
-    let shaded = shaded.flat_map(|(x, y)| [(x, y), (x, y + 1)]).collect();
-
-    let mut grid = Grid::new();
-    paint::cave_water(&mut grid, &super::cells(map, Letter::Water), seed, t);
-    let zone = paint::zone(scope.snapshot.come().floor);
-    paint::tunnel(&mut grid, map, zone, seed);
-    super::land(&mut grid, place, &shaded, zone.soil, t);
-
     let stops = visit.stop * 2;
     let is_here = t >= stops && (t < stops + REST || !visit.leaves);
     let reached = match t {
@@ -75,10 +68,48 @@ fn moment(room: &Room, visit: &Visit, scope: &Scope, pals: &[Pal], hero: &Hero, 
         _ if t < stops => t / 2,
         _ => (t - REST) / 2,
     };
+    // How long ago the party came to what it meets here.
+    let meeting = room.meeting.as_ref();
+    let since = meeting.and_then(|meeting| {
+        let rest = if meeting.step > visit.stop { REST } else { 0 };
+        t.checked_sub(meeting.step * 2 + rest)
+    });
+    let opened = meeting.and_then(|meeting| meeting.opened.as_ref());
+    let opened = opened.filter(|_| since.is_some_and(|since| since >= encounter::OPENS));
+    let opened = opened.map(|map| Place {
+        map: map.clone(),
+        ..room.place.clone()
+    });
+
+    let place = opened.as_ref().unwrap_or(&room.place);
+    let (map, seed) = (&place.map, place.seed);
+    let skulls = super::skulls(map, scope);
+    let (left, top) = room.chest;
+    // In the tunnels shadows fall straight down, and the party casts none.
+    let shaded = skulls.iter().map(|&(spot, _)| spot).chain([room.chest]);
+    let shaded = shaded.flat_map(|(x, y)| [(x, y), (x, y + 1)]);
+    let met = meeting.into_iter().flat_map(|meeting| &meeting.cells);
+    let shaded = shaded.chain(met.copied()).collect();
+
+    let mut grid = Grid::new();
+    paint::cave_water(&mut grid, &super::cells(map, Letter::Water), seed, t);
+    let zone = paint::zone(scope.snapshot.come().floor);
+    paint::tunnel(&mut grid, map, zone, seed);
+    super::land(&mut grid, place, &shaded, zone.soil, t);
+
     let is_open = t >= stops + OPENS;
-    let chest = if is_open { '⊔' } else { '⧇' };
-    grid.put(left, top, chest, Ink::GOLD, Ink::BLACK);
-    if is_open && is_here && visit.star {
+    let bites = is_mimic(room) && is_open && t < stops + OPENS + encounter::BITES;
+    if bites {
+        // An eye above, and jaws that open and close.
+        let jaws = if t / 2 % 2 == 0 { '⋒' } else { '⊔' };
+        grid.put(left, top, jaws, Ink::WINE, Ink::BLACK);
+        grid.put(left, top - 1, '◉', Ink::CREAM, Ink::BLACK);
+        grid.put(left, top + 1, '!', Ink::GOLD, Ink::BLACK);
+    } else {
+        let chest = if is_open { '⊔' } else { '⧇' };
+        grid.put(left, top, chest, Ink::GOLD, Ink::BLACK);
+    }
+    if is_open && !bites && is_here && visit.star {
         let ink = if t % 2 == 0 { Ink::GOLD } else { Ink::CREAM };
         grid.put(left, top - 1, '★', ink, Ink::BLACK);
     }
@@ -92,15 +123,24 @@ fn moment(room: &Room, visit: &Visit, scope: &Scope, pals: &[Pal], hero: &Hero, 
     let ink = if is_hidden { Ink::KHAKI } else { hero.ink };
     let mut party = vec![(hero.glyph, ink)];
     party.extend(pals.iter().take(2).map(|pal| (pal.glyph, pal.ink)));
+    if let Some(meeting) = meeting {
+        let walk = (reached, party.len());
+        encounter::draw(&mut grid, meeting, map, &visit.way, walk, since, t);
+    }
     // Whoever is ahead is drawn later, over the others.
     for (i, (glyph, ink)) in party.into_iter().enumerate().rev() {
         if let Some(behind) = reached.checked_sub(i * 2) {
             let (x, y) = visit.way[behind];
+            let jumps = meeting.is_some_and(|meeting| encounter::is_in_the_air(meeting, behind));
+            let y = y - i32::from(jumps);
             let step = !is_here && (t + i * 3) / 5 % 2 == 0;
             paint::creature(&mut grid, x, y, glyph, ink, step);
         }
     }
     super::common(&mut grid, &place.common, scope, t);
+    if let Some(meeting) = meeting {
+        encounter::words(&mut grid, meeting, since);
+    }
     grid
 }
 
@@ -216,7 +256,8 @@ mod tests {
     fn a_loop_begins_at_the_open_chest() {
         let snapshot = Snapshot::example();
         let stars = [Ink::GOLD, Ink::CREAM].map(|ink| cell('★', ink, Ink::BLACK));
-        for (name, room) in rooms() {
+        let mimic = dig::room_with(Encounter::Mimic, 0, 0).unwrap();
+        for (name, room) in rooms().into_iter().chain([("mimic".to_owned(), mimic)]) {
             for count in [0, 3] {
                 let repo = repo("atlas", count, 0);
                 let visit = visit(&room, count);

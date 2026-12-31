@@ -98,6 +98,7 @@ impl Check {
             chest: self
                 .spot("chest", "chest", chest, ON_MAP)
                 .unwrap_or_default(),
+            meeting: None,
         }
     }
 

@@ -49,6 +49,9 @@ list, `bug` for a foe, `title` for the title. If a place has the name of a list,
 `--turn 2` and on it comes in some of its [variants](#foes). It always has the aura of the invented
 profile's streak.
 
+Places and rooms are plain there, as you drew them. In a game there may be
+[weather or an encounter](configuration.md#encounters-and-weather) in them.
+
 A mistake in any file stops the program before it draws. It tells the file, the place and what to do,
 for all the mistakes it finds.
 
@@ -171,6 +174,9 @@ of the same name always have your room. It is written as a place, with these dif
 - Leave out `&` and `@`, which are refused: you and the first two agents walk the path.
 - Water is indigo in its first row and blue below it.
 - The chest opens and shows a star in the cell above, if the project has any. Leave that cell free.
+- In some games the party [meets something](configuration.md#encounters-and-weather) there, if there is space:
+  cells of ground or floor with nothing in them near the path, for a merchant or a fountain three by three, and
+  rock on row 14 for the line that says what it is. Fill that row to have none.
 - Where the path ends by the chest nobody leaves. Nothing checks that the path is free of walls: look
   at it.
 
