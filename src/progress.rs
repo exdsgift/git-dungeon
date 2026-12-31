@@ -26,7 +26,7 @@ pub struct Progress {
     /// The active days since the last seven empty ones in a row.
     pub(crate) streak: u32,
     /// The level of each agent, by its id.
-    agents: BTreeMap<String, u32>,
+    pub(crate) agents: BTreeMap<String, u32>,
     /// The last day in `closed`, as `YYYY-MM-DD`.
     until: String,
     closed: Tally,

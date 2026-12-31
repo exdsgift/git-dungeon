@@ -7,16 +7,18 @@ use crate::dig;
 use crate::encounter::{encounters, meet};
 use crate::game;
 use crate::grid::Grid;
-use crate::kinds::list::{self, Items};
+use crate::kinds::list::{self, Items, Rise};
 use crate::kinds::rest::Rest;
-use crate::kinds::{Scene, chart, fight, place, rest, room, title};
+use crate::kinds::{Scene, chart, fight, place, rest, room, stairs, title};
 use crate::languages::tongues;
 use crate::names::{self, Asked};
+use crate::news::{self, News, Told, told};
 use crate::noise::noise;
-use crate::screen::{Library, Of, Room, shipped};
+use crate::screen::{Library, List, Of, Room, shipped};
 use crate::slots::Scope;
 use crate::story::{self, fight::Chapter, look::Look, room::Visit};
 use crate::weather::{Weather, is_winter, weather};
+use std::collections::BTreeSet;
 use std::fmt;
 
 /// One screen of a profile. A project is told by its position among those shown, the rest by the
@@ -42,6 +44,11 @@ pub enum Slide {
         project: usize,
         room: Box<Room>,
         file: Option<String>,
+    },
+    /// The way down to a new floor, before the first room of a project.
+    Stairs {
+        project: usize,
+        from: u32,
     },
     List(String),
     Chart,
@@ -151,6 +158,7 @@ impl fmt::Display for Slide {
             } => write!(f, "rooms/{room}"),
             // It has no file to ask for: the next one is another.
             Slide::Dug { file: None, .. } => f.write_str("room"),
+            Slide::Stairs { .. } => f.write_str("stairs"),
             Slide::List(name) => f.write_str(name),
             Slide::Chart => f.write_str("chart"),
             Slide::Fight(foe) => write!(f, "foes/{foe}"),
@@ -216,8 +224,15 @@ fn next_room(
 }
 
 /// Adds to the screens of a game what comes by chance: one weather over all the places, and an encounter in one
-/// of the rooms, in the first that has space for it. What was asked for by its name stays plain.
-fn surprise(slides: &mut [Slide], turn: u64, library: &Library, snapshot: &Snapshot) {
+/// of the rooms, in the first that has space for it. What was asked for by its name stays plain, and a room
+/// where something new happens, which is in `busy` by its position, has enough of that.
+fn surprise(
+    slides: &mut [Slide],
+    busy: &BTreeSet<usize>,
+    turn: u64,
+    library: &Library,
+    snapshot: &Snapshot,
+) {
     let person = hash(&snapshot.login);
     let day = &snapshot.collected;
     let game = |what: &str| hash(&format!("{} {day} {turn} {what}", snapshot.login));
@@ -234,7 +249,11 @@ fn surprise(slides: &mut [Slide], turn: u64, library: &Library, snapshot: &Snaps
             Slide::Room {
                 is_named: false, ..
             }
-            | Slide::Dug { .. } => rooms.push(nth),
+            | Slide::Dug { .. }
+                if !busy.contains(&nth) =>
+            {
+                rooms.push(nth);
+            }
             _ => {}
         }
     }
@@ -285,8 +304,9 @@ fn room_of<'a>(place: &'a str, repo: &Repo, library: &Library) -> &'a str {
     rooms[hash(&repo.name) as usize % rooms.len()]
 }
 
-/// The game of a turn, counted from 0: its screens, by the names that ask for them, and what each one
-/// shows, moment by moment. One without data is left out, and there is none when all of them are.
+/// The game of a turn, counted from 0: its screens, by the names that ask for them, what each one shows,
+/// moment by moment, and what the game tells of what is new, for
+/// [`remember`](Snapshot::remember). A screen without data is left out, and there is none when all of them are.
 /// `names` are those of a [`Picture`](crate::Picture), read or made with this same `library`, and the
 /// projects of `snapshot` are settled in their places.
 pub fn play(
@@ -295,50 +315,148 @@ pub fn play(
     config: &Config,
     library: &Library,
     snapshot: &Snapshot,
-) -> Option<(Vec<String>, Vec<Vec<Grid>>)> {
+) -> Option<(Vec<String>, Vec<Vec<Grid>>, Told)> {
     let mut slides = slides(names, turn, library, snapshot);
-    if !config.is_plain {
-        surprise(&mut slides, turn, library, snapshot);
+    // Only what is drawn can tell something.
+    slides.retain(|slide| match slide {
+        Slide::List(name) => !items(&library.lists[name], config, snapshot).is_empty(),
+        _ => true,
+    });
+    let mut told = told(&slides, turn, config, library, snapshot);
+    if config.is_plain {
+        (told.news, told.screens) = Default::default();
     }
-    run(slides, turn, config, library, snapshot)
+    let mut news = vec![Vec::new(); slides.len()];
+    for (&nth, one) in told.screens.iter().zip(&told.news) {
+        news[nth].push(one.clone());
+    }
+    if !config.is_plain {
+        let is_busy = |news: &[News]| {
+            let mut news = news.iter();
+            news.any(|one| matches!(one, News::Star(_) | News::Issue(_)))
+        };
+        let busy = (0..slides.len()).filter(|&nth| is_busy(&news[nth]));
+        surprise(&mut slides, &busy.collect(), turn, library, snapshot);
+    }
+    let slides = slides.into_iter().zip(news).flat_map(|(slide, news)| {
+        let from = news.iter().find_map(|one| match one {
+            News::Floor { from } => Some(*from),
+            _ => None,
+        });
+        let project = room_in(&slide, library).map(|(_, project)| project);
+        let stairs = from.zip(project);
+        let stairs = stairs.map(|(from, project)| (Slide::Stairs { project, from }, Vec::new()));
+        stairs.into_iter().chain([(slide, news)])
+    });
+    let (names, screens) = run(slides.collect(), turn, config, library, snapshot)?;
+    Some((names, screens, told))
 }
 
-/// Draws the screens of a game and joins them.
+/// Draws the screens of a game, each with its news, and joins them.
 fn run(
-    slides: Vec<Slide>,
+    slides: Vec<(Slide, Vec<News>)>,
     turn: u64,
     config: &Config,
     library: &Library,
     snapshot: &Snapshot,
 ) -> Option<(Vec<String>, Vec<Vec<Grid>>)> {
-    let drawn = slides.into_iter().filter_map(|slide| {
-        let scene = draw(&slide, turn, config, library, snapshot)?;
-        Some((slide, scene))
+    let drawn = slides.into_iter().filter_map(|(slide, news)| {
+        let scene = draw(&slide, &news, turn, config, library, snapshot)?;
+        Some(((slide, news), scene))
     });
-    let (slides, scenes): (Vec<Slide>, Vec<Scene>) = drawn.unzip();
-    let screens = slides.iter().zip(scenes);
+    let (slides, scenes): (Vec<(Slide, Vec<News>)>, Vec<Scene>) = drawn.unzip();
+    let is_alone = slides.len() == 1;
+    let whole = |slide: &Slide, news: &[News], scene, snapshot: &Snapshot| {
+        if is_alone {
+            alone(slide, scene, library, snapshot)
+        } else {
+            part(slide, news, scene, turn, library)
+        }
+    };
+    let screens = slides.iter().zip(scenes).map(|((slide, news), scene)| {
+        let now = whole(slide, news, scene, snapshot);
+        let Slide::List(name) = slide else {
+            return now;
+        };
+        if news.is_empty() {
+            return now;
+        }
+        let list = &library.lists[name];
+        let rises = rises(list, news, is_alone, now.len(), config, snapshot);
+        let stage = |past: usize| {
+            let left: Vec<News> = rises[past..].iter().map(|rise| rise.news.clone()).collect();
+            let before = news::undone(snapshot, &left);
+            let scene = draw(slide, news, turn, config, library, &before);
+            whole(slide, news, scene.expect("the same as now"), &before)
+        };
+        let mut stages: Vec<Vec<Grid>> = (0..rises.len()).map(stage).collect();
+        stages.push(now);
+        list::rise(list, &stages, &rises)
+    });
     let screens = match slides.len() {
         0 => return None,
-        1 => screens
-            .map(|(slide, scene)| alone(slide, scene, library, snapshot))
-            .collect(),
-        _ => game::join(screens.map(|(slide, scene)| part(slide, scene, turn, library))),
+        1 => screens.collect(),
+        _ => game::join(screens),
     };
-    Some((slides.iter().map(Slide::to_string).collect(), screens))
+    let names = slides.iter().map(|(slide, _)| slide.to_string());
+    Some((names.collect(), screens))
+}
+
+/// When each piece of news shows in a list of agents that lasts so many moments: one after the other from
+/// when its page is seen.
+fn rises<'a>(
+    list: &List,
+    news: &'a [News],
+    is_alone: bool,
+    moments: usize,
+    config: &Config,
+    snapshot: &Snapshot,
+) -> Vec<Rise<'a>> {
+    let pals = agents::choose(&config.agents, &snapshot.agents);
+    let pals = pals.expect("the configuration names no unknown agent");
+    let rise = |(nth, one): (usize, &'a News)| {
+        let item = match one {
+            News::AgentLevel { agent, .. } | News::Heart(agent) => {
+                pals.iter().position(|pal| pal.id == agent)
+            }
+            _ => None,
+        };
+        // Only by itself a list goes through all its pages.
+        let page = item.filter(|_| is_alone).unwrap_or(0) / list.per_page;
+        let at = page * list.per_page * list.every + FIRST_NEWS + nth * NEXT_NEWS;
+        Rise {
+            at: at.min(moments - 1),
+            item,
+            news: one,
+        }
+    };
+    let mut rises: Vec<Rise> = news.iter().enumerate().map(rise).collect();
+    rises.sort_by_key(|rise| rise.at);
+    rises
 }
 
 /// How long the shortest screen of a game stays: as a page of three agents.
 const LEAST: usize = 36;
 
+/// When the first piece of news shows in the page of a list, and how long after it the next.
+const FIRST_NEWS: usize = 8;
+const NEXT_NEWS: usize = 12;
+
 /// What a game shows of a screen: how long each kind stays is said here. By itself it may go on for
 /// longer.
-fn part(slide: &Slide, scene: Scene, turn: u64, library: &Library) -> Vec<Grid> {
+fn part(slide: &Slide, news: &[News], scene: Scene, turn: u64, library: &Library) -> Vec<Grid> {
     let all = scene.frames.len();
     let (start, length) = match slide {
+        // It takes time to open its door.
+        Slide::Place { .. } if !news.is_empty() => (0, 40 + place::OPENS),
         // Nothing happens there: four seconds are enough to look around.
         Slide::Title(_) | Slide::Place { .. } => (0, 40),
         // A story, from its beginning to its end.
-        Slide::Room { .. } | Slide::Dug { .. } | Slide::Fight(_) | Slide::Rest { .. } => (0, all),
+        Slide::Room { .. }
+        | Slide::Dug { .. }
+        | Slide::Stairs { .. }
+        | Slide::Fight(_)
+        | Slide::Rest { .. } => (0, all),
         // The last day, the best one and one more.
         Slide::Chart => (0, 3 * chart::STAY),
         // The next page at each game.
@@ -363,7 +481,7 @@ fn part(slide: &Slide, scene: Scene, turn: u64, library: &Library) -> Vec<Grid> 
 }
 
 /// The room of a screen that shows one, and the position of its project.
-fn room_in<'a>(slide: &'a Slide, library: &'a Library) -> Option<(&'a Room, usize)> {
+pub fn room_in<'a>(slide: &'a Slide, library: &'a Library) -> Option<(&'a Room, usize)> {
     match slide {
         Slide::Room { project, room, .. } => Some((library.rooms.get(room)?, *project)),
         Slide::Dug { project, room, .. } => Some((room, *project)),
@@ -385,9 +503,20 @@ fn alone(slide: &Slide, scene: Scene, library: &Library, snapshot: &Snapshot) ->
     scene.frames
 }
 
-/// Draws a screen of the game of a turn, if there is something to show on it.
+/// What a list lists.
+fn items(list: &List, config: &Config, snapshot: &Snapshot) -> Items {
+    let pals = agents::choose(&config.agents, &snapshot.agents);
+    match list.of {
+        Of::Agents => Items::Agents(pals.expect("the configuration names no unknown agent")),
+        Of::Languages => Items::Languages(tongues(config, snapshot)),
+    }
+}
+
+/// Draws a screen of the game of a turn with its news, if there is something to show on it. Those of a list
+/// come later, as they are about how it was before.
 fn draw(
     slide: &Slide,
+    news: &[News],
     turn: u64,
     config: &Config,
     library: &Library,
@@ -421,22 +550,25 @@ fn draw(
             ..
         } => {
             let place = library.places.get(place)?;
-            place::draw(place, *weather, &about(*project)?, &pals, hero)
+            let mut scene = place::draw(place, *weather, &about(*project)?, &pals, hero);
+            if news.iter().any(|one| matches!(one, News::Project(_))) {
+                place::open(&mut scene.frames);
+            }
+            scene
         }
         Slide::Room { .. } | Slide::Dug { .. } => {
             let (room, project) = room_in(slide, library)?;
-            let visit = visit(room, project, snapshot);
+            let mut visit = visit(room, project, snapshot);
+            visit.falls = news.contains(&News::Star(project));
+            visit.beats = news.contains(&News::Issue(project));
             let of = snapshot.repos.len();
             room::draw(room, &visit, &about(project)?, &pals, hero, project, of)
         }
         Slide::List(name) => {
             let list = library.lists.get(name)?;
-            let items = match list.of {
-                Of::Agents => Items::Agents(pals),
-                Of::Languages => Items::Languages(tongues(config, snapshot)),
-            };
-            return list::draw(list, &person, &items);
+            return list::draw(list, &person, &items(list, config, snapshot));
         }
+        Slide::Stairs { project, from } => stairs::draw(*from, &about(*project)?, &pals, hero),
         Slide::Chart => {
             let issues = snapshot.repos.iter().map(|repo| repo.issues);
             chart::draw(&person, issues.sum())
@@ -447,6 +579,7 @@ fn draw(
             let merged: Vec<u32> = friends.iter().map(|pal| pal.merged).collect();
             let mut story = story::fight::fight(&snapshot.days, &snapshot.collected, &merged);
             let seed = hash(&format!("{} {} {turn}", snapshot.login, snapshot.collected));
+            story.is_best = news.contains(&News::BestDay);
             story.look = Look::new(seed, turn, snapshot.come().streak, story.chapter);
             fight::draw(fight, foe, &story, &party, &person)
         }
@@ -532,6 +665,12 @@ mod tests {
         slide
     }
 
+    /// The screens of a game without news.
+    fn bare(slides: &[Slide]) -> Vec<(Slide, Vec<News>)> {
+        let slides = slides.iter().cloned();
+        slides.map(|slide| (slide, Vec::new())).collect()
+    }
+
     fn names(slides: &[Slide]) -> Vec<String> {
         slides.iter().map(Slide::to_string).collect()
     }
@@ -556,7 +695,7 @@ mod tests {
     /// What `show` becomes at a turn, with nothing configured and nothing by chance.
     fn played(show: &[&str], turn: u64, snapshot: &Snapshot) -> Option<(Vec<String>, Vec<Grid>)> {
         let show = owned(show);
-        let (names, screens) = play(&show, turn, &plain(), &library(), snapshot)?;
+        let (names, screens, _) = play(&show, turn, &plain(), &library(), snapshot)?;
         Some((names, screens.concat()))
     }
 
@@ -648,7 +787,8 @@ mod tests {
         camp.place.map = Map::new(&rows);
         library.titles.insert("camp".to_owned(), camp);
         let is_camp = |turn| {
-            let (_, screens) = play(&show, turn, &Config::default(), &library, &snapshot).unwrap();
+            let (_, screens, _) =
+                play(&show, turn, &Config::default(), &library, &snapshot).unwrap();
             let hero = cell('⚇', Ink::GREEN, Ink::BLACK);
             screens[0][0].get(1, 1) == hero
         };
@@ -694,7 +834,7 @@ mod tests {
         library.foes.get_mut("bug").unwrap().arena = "crypt".to_owned();
         let wall = |foe: &str| {
             let show = owned(&[foe]);
-            let (_, screens) = play(&show, 0, &Config::default(), &library, &snapshot).unwrap();
+            let (_, screens, _) = play(&show, 0, &Config::default(), &library, &snapshot).unwrap();
             screens[0][0].get(1, 5) == cell('│', Ink::NAVY, Ink::BLACK)
         };
         assert_eq!((wall("bug"), wall("leak")), (false, true));
@@ -759,14 +899,16 @@ mod tests {
         let (config, library) = (plain(), library());
         let snapshot = example(&library);
         let show = &config.pictures[0].show;
-        let (_, screens) = play(show, 0, &config, &library, &snapshot).unwrap();
+        let (_, screens, _) = play(show, 0, &config, &library, &snapshot).unwrap();
         let slides = slides(show, 0, &library, &snapshot);
         let (land, party, spells, chart) = (40, 36, 88, 48);
         let (room, fight) = (usize::MAX, usize::MAX);
         let lengths = [land, party, land, room, fight, land, room, spells, chart];
         assert_eq!(slides.len(), lengths.len());
         for (nth, (slide, length)) in slides.iter().zip(lengths).enumerate() {
-            let whole = draw(slide, 0, &config, &library, &snapshot).unwrap().frames;
+            let whole = draw(slide, &[], 0, &config, &library, &snapshot)
+                .unwrap()
+                .frames;
             let (length, now) = (length.min(whole.len()), &screens[nth]);
             assert_eq!(now.len(), length.max(36), "{slide}");
             for (t, (now, whole)) in now.iter().zip(&whole[..length]).enumerate() {
@@ -785,9 +927,11 @@ mod tests {
             ..Config::default()
         };
         let (show, snapshot) = (owned(&["party", "chart"]), example(library));
-        let (_, screens) = play(&show, turn, &config, library, &snapshot).unwrap();
+        let (_, screens, _) = play(&show, turn, &config, library, &snapshot).unwrap();
         let party = Slide::List("party".to_owned());
-        let whole = draw(&party, 0, &config, library, &snapshot).unwrap().frames;
+        let whole = draw(&party, &[], 0, &config, library, &snapshot)
+            .unwrap()
+            .frames;
         assert_eq!(screens[0].len(), 36);
         (screens[0][2..34].to_vec(), whole)
     }
@@ -820,11 +964,11 @@ mod tests {
         let (config, mut snapshot) = (Config::default(), example(&library));
         snapshot.days.clear();
         let show = owned(&["title", "chart", "title"]);
-        let (_, screens) = play(&show, 0, &config, &library, &snapshot).unwrap();
+        let (_, screens, _) = play(&show, 0, &config, &library, &snapshot).unwrap();
         assert_eq!(screens[1].len(), 36);
         assert!(screens[1][2..34].iter().all(|grid| *grid == screens[1][2]));
         // By itself it stays no longer.
-        let (_, screens) = play(&owned(&["chart"]), 0, &config, &library, &snapshot).unwrap();
+        let (_, screens, _) = play(&owned(&["chart"]), 0, &config, &library, &snapshot).unwrap();
         assert_eq!(screens[0].len(), 16);
     }
 
@@ -854,8 +998,8 @@ mod tests {
         ] {
             let show = owned(show);
             let first = &slides(&show, 0, &library, &snapshot)[0];
-            let whole = draw(first, 0, &config, &library, &snapshot).unwrap();
-            let (_, screens) = play(&show, 0, &config, &library, &snapshot).unwrap();
+            let whole = draw(first, &[], 0, &config, &library, &snapshot).unwrap();
+            let (_, screens, _) = play(&show, 0, &config, &library, &snapshot).unwrap();
             assert!(screens[0][0] == whole.frames[0], "{show:?}");
         }
     }
@@ -865,7 +1009,9 @@ mod tests {
         let (config, library) = (plain(), library());
         let mut snapshot = example(&library);
         let whole = |slide: &Slide, snapshot: &Snapshot| {
-            draw(slide, 1, &config, &library, snapshot).unwrap().frames
+            draw(slide, &[], 1, &config, &library, snapshot)
+                .unwrap()
+                .frames
         };
         for name in ["title", "place", "chart", "fight", "party", "spells"] {
             let slide = &slides(&owned(&[name]), 1, &library, &snapshot)[0];
@@ -932,7 +1078,7 @@ mod tests {
         snapshot.days.clear();
         (snapshot.stars, snapshot.merged_week) = (0, 0);
         let show = &config.pictures[0].show;
-        let (names, screens) = play(show, 0, &config, &library, &snapshot).unwrap();
+        let (names, screens, _) = play(show, 0, &config, &library, &snapshot).unwrap();
         assert_eq!(names, ["title", "fight", "chart"]);
         for frames in screens {
             check(&Scene { frames }, &[]);
@@ -1109,7 +1255,7 @@ mod tests {
     fn game(show: &[&str], turn: u64, library: &Library, snapshot: &Snapshot) -> Vec<Slide> {
         let show = owned(show);
         let mut slides = slides(&show, turn, library, snapshot);
-        surprise(&mut slides, turn, library, snapshot);
+        surprise(&mut slides, &BTreeSet::new(), turn, library, snapshot);
         slides
     }
 
@@ -1202,10 +1348,12 @@ mod tests {
             // As are all the screens that are shown alone, to look at them.
             let bare = |name: &str| {
                 let config = Config::default().only(name, &library).unwrap();
-                let shown = play(&owned(&[name]), turn, &config, &library, &snapshot).unwrap();
+                let (names, screens, _) =
+                    play(&owned(&[name]), turn, &config, &library, &snapshot).unwrap();
+                let shown = (names, screens);
                 shown
                     == run(
-                        slides(&owned(&[name]), turn, &library, &snapshot),
+                        bare(&slides(&owned(&[name]), turn, &library, &snapshot)),
                         turn,
                         &config,
                         &library,
@@ -1270,13 +1418,13 @@ mod tests {
         let shown = slides(&owned(&["place"]), 3, &library, &snapshot);
         assert_eq!(shown, [place(3, "harbour")]);
         let config = Config::default();
-        assert!(draw(&shown[0], 0, &config, &library, &snapshot).is_some());
+        assert!(draw(&shown[0], &[], 0, &config, &library, &snapshot).is_some());
         // Every foe has its week, also the new one.
         let mut foes = BTreeSet::new();
         for week in 0..library.foes.len() as i64 {
             snapshot.collected = civil_date(20_817 + week * 7);
             let shown = slides(&owned(&["fight"]), 0, &library, &snapshot);
-            assert!(draw(&shown[0], 0, &config, &library, &snapshot).is_some());
+            assert!(draw(&shown[0], &[], 0, &config, &library, &snapshot).is_some());
             let [Slide::Fight(foe) | Slide::Rest { foe, .. }] = &shown[..] else {
                 panic!("{shown:?} is no fight");
             };
@@ -1299,7 +1447,7 @@ mod tests {
             ..Config::default()
         };
         let first = |slide: &Slide| {
-            let scene = draw(slide, 0, &config, &library, &snapshot).unwrap();
+            let scene = draw(slide, &[], 0, &config, &library, &snapshot).unwrap();
             alone(slide, scene, &library, &snapshot).swap_remove(0)
         };
         let hero = cell('★', Ink::PINK, Ink::BLACK);
@@ -1336,6 +1484,134 @@ mod tests {
 
     /// Each kind of screen has a test of its own, so that cargo weighs them side by side. They print
     /// the size of each, with `--nocapture`, and see that the same turn always plays the same.
+    /// The example, with what the games before this one left when `change` is done to what they saw.
+    fn with_news(library: &Library, change: &[(&str, serde_json::Value)]) -> Snapshot {
+        let mut snapshot = example(library);
+        snapshot.advance();
+        let day = std::mem::replace(&mut snapshot.collected, "2026-12-29".to_owned());
+        snapshot.compare(BTreeSet::new());
+        let rooms = owned(&["room"; 6]);
+        let (_, _, told) = play(&rooms, 0, &Config::default(), library, &snapshot).unwrap();
+        snapshot.remember(&[told]);
+        snapshot.collected = day;
+        let mut seen = serde_json::to_value(snapshot.seen.take()).unwrap();
+        for (key, value) in change {
+            *seen.pointer_mut(&format!("/after/{key}")).unwrap() = value.clone();
+        }
+        snapshot.seen = serde_json::from_value(seen).unwrap();
+        snapshot.compare(BTreeSet::new());
+        snapshot
+    }
+
+    #[test]
+    fn a_game_shows_the_news_it_tells() {
+        let library = library();
+        let floor = ("floor", serde_json::json!(39));
+        let star = ("projects/octo-hero~1lantern/stars", serde_json::json!(1));
+        let new = ("new", serde_json::json!(["octo-hero/lantern"]));
+        let game = |show: &[&str], turn, config: &Config, snapshot: &Snapshot| {
+            play(&owned(show), turn, config, &library, snapshot).unwrap()
+        };
+        let config = Config::default();
+        let old = with_news(&library, &[]);
+        let snapshot = with_news(&library, &[floor.clone(), star.clone()]);
+        let show = ["title", "project"];
+        let (names, screens, told) = game(&show, 0, &config, &snapshot);
+        assert_eq!(names[..3], ["title", "places/arena", "stairs"]);
+        assert_eq!(told.news, [News::Floor { from: 39 }, News::Star(0)]);
+        let (names, without, told) = game(&show, 0, &config, &old);
+        assert_eq!((names.len(), told.news.len()), (3, 0));
+        assert!(screens[1] == without[1] && screens[3] != without[2]);
+
+        // A door takes the time to open.
+        let snapshot = with_news(&library, &[new, star, floor]);
+        let (_, screens, told) = game(&["title", "place"], 0, &config, &snapshot);
+        assert_eq!((told.news, screens[1].len()), (vec![News::Project(0)], 56));
+
+        // What is asked for by its name shows none, and neither does a plain game.
+        for name in ["places/arena", "rooms/arena"] {
+            let told = game(&["title", name], 0, &config, &snapshot).2;
+            assert_eq!(told.news, [], "{name}");
+        }
+        let (names, _, told) = game(&show, 0, &plain(), &snapshot);
+        assert_eq!((names.len(), told.news.len()), (3, 0));
+    }
+
+    #[test]
+    fn a_room_with_news_has_no_encounter() {
+        let library = library();
+        let stars = |at: usize| {
+            let name = Snapshot::example().repos[at].name.replace('/', "~1");
+            format!("projects/{name}/stars")
+        };
+        let star = stars(0);
+        let snapshot = with_news(&library, &[(&star, serde_json::json!(1))]);
+        let show = owned(&["project", "project"]);
+        let mut elsewhere = 0;
+        // The first project is in every third game.
+        for turn in (0..60).step_by(3) {
+            let mut slides = slides(&show, turn, &library, &snapshot);
+            surprise(&mut slides, &BTreeSet::from([1]), turn, &library, &snapshot);
+            let met = slides
+                .iter()
+                .map(|slide| matches!(slide, Slide::Dug { room, .. } if room.meeting.is_some()));
+            let met: Vec<bool> = met.collect();
+            assert!(!met[1], "{turn}");
+            elsewhere += usize::from(met[3]);
+            let game = play(&show, turn, &Config::default(), &library, &snapshot).unwrap();
+            assert_eq!(game.2.news, [News::Star(0)], "{turn}");
+            assert!(
+                game.1
+                    == run(
+                        slides
+                            .into_iter()
+                            .enumerate()
+                            .map(|(nth, slide)| {
+                                let news = if nth == 1 {
+                                    vec![News::Star(0)]
+                                } else {
+                                    Vec::new()
+                                };
+                                (slide, news)
+                            })
+                            .collect(),
+                        turn,
+                        &Config::default(),
+                        &library,
+                        &snapshot,
+                    )
+                    .unwrap()
+                    .1,
+                "{turn}"
+            );
+        }
+        assert!(elsewhere > 3, "{elsewhere}");
+    }
+
+    #[test]
+    fn the_party_alone_tells_of_an_agent_on_its_page() {
+        let library = library();
+        // The fifth agent is on the second page of three, from moment 36 on.
+        let level = ("agents/devin/level", serde_json::json!(1));
+        let snapshot = with_news(&library, &[level]);
+        let party = owned(&["party"]);
+        let played = |snapshot| play(&party, 0, &Config::default(), &library, snapshot).unwrap();
+        let (_, news, told) = played(&snapshot);
+        assert_eq!(told.news.len(), 1);
+        let (_, plain, _) = played(&with_news(&library, &[]));
+        let changed = (0..news[0].len()).filter(|&t| news[0][t] != plain[0][t]);
+        let changed: Vec<usize> = changed.collect();
+        assert_eq!((changed[0], changed[changed.len() - 1]), (36, 71));
+        // Nor is it told where a list of nobody leaves the party with others.
+        let game = owned(&["party", "spells"]);
+        let (names, _, told) = play(&game, 0, &Config::default(), &library, &snapshot).unwrap();
+        assert_eq!((names.len(), told.news.len()), (2, 0));
+        let mut mute = snapshot;
+        mute.languages.clear();
+        let (names, _, told) = play(&game, 0, &Config::default(), &library, &mute).unwrap();
+        assert_eq!((names.len(), told.news.len()), (1, 1));
+    }
+
     mod weight {
         use super::*;
 
@@ -1360,7 +1636,10 @@ mod tests {
             most: usize,
         ) -> Vec<u8> {
             let library = Library::load(None).unwrap();
-            let played = || play(show, turn, config, &library, snapshot).unwrap();
+            let played = || {
+                let (names, screens, _) = play(show, turn, config, &library, snapshot).unwrap();
+                (names, screens)
+            };
             weigh_game_of(&show.join(" "), turn, snapshot, &played, most)
         }
 
@@ -1487,7 +1766,8 @@ mod tests {
             let (config, snapshot) = (Config::default(), filled(99));
             let library = Library::load(None).unwrap();
             let weigh = |what: &str, slide: &Slide| {
-                let played = || run(vec![slide.clone()], 0, &config, &library, &snapshot).unwrap();
+                let played =
+                    || run(bare(&[slide.clone()]), 0, &config, &library, &snapshot).unwrap();
                 weigh_game_of(what, 0, &snapshot, &played, SCREEN);
             };
             for (name, weather) in library
@@ -1551,6 +1831,15 @@ mod tests {
                     .iter()
                     .position(|slide| matches!(slide, Slide::Dug { .. }));
                 slides[room.unwrap()] = meeting(Encounter::Secret);
+                // The two pieces of news that last longest.
+                let mut slides = bare(&slides);
+                let place = slides
+                    .iter()
+                    .position(|(slide, _)| matches!(slide, Slide::Place { .. }));
+                slides[place.unwrap()].1.push(News::Project(0));
+                let (project, from) = (0, 40);
+                let stairs = (Slide::Stairs { project, from }, Vec::new());
+                slides.insert(place.unwrap() + 1, stairs);
                 let played = || run(slides.clone(), 1, &config, &library, &snapshot).unwrap();
                 weigh_game_of(
                     &format!("the usual game, {sky:?}"),

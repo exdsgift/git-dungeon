@@ -7,7 +7,7 @@ mod scratch;
 
 use git_dungeon::{
     Changes, CollectError, Config, GIF_FILE, Library, MOMENT, Picture, Snapshot, collect, encode,
-    play, told,
+    play,
 };
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -261,7 +261,7 @@ fn run(options: &Options, read: Reader) -> Result<String, Box<dyn Error>> {
     let mut games = Vec::new();
     for Picture { file, show } in &config.pictures {
         let game = play(show, options.turn, &config, &library, &snapshot);
-        let Some((names, screens)) = game else {
+        let Some((names, screens, told)) = game else {
             let show = show.join(", ");
             eprintln!("{file} is not drawn: the profile has nothing to show in {show}");
             continue;
@@ -272,7 +272,7 @@ fn run(options: &Options, read: Reader) -> Result<String, Box<dyn Error>> {
             seconds: (screens.iter().flatten().count() * usize::from(MOMENT)).div_ceil(100),
             gif: encode(&screens)?,
         });
-        games.push(told(show, options.turn, &config, &library, &snapshot));
+        games.push(told);
     }
     snapshot.remember(&games);
 

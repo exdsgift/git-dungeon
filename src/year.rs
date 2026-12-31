@@ -10,7 +10,7 @@ use crate::news::told;
 use crate::noise::noise;
 use crate::progress::Progress;
 use crate::screen::Library;
-use crate::show::play;
+use crate::show::{play, slides};
 use crate::story::fight::chapter;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -209,7 +209,7 @@ impl Person {
             config.settle(&library, &mut snapshot);
             let what = format!("{}, {}", self.name, snapshot.collected);
             let game = play(show, day as u64, &config, &library, &snapshot);
-            let (mut names, screens) = game.unwrap_or_else(|| panic!("{what}: no game"));
+            let (mut names, screens, _) = game.unwrap_or_else(|| panic!("{what}: no game"));
             let time = screens.iter().flatten().count() * usize::from(MOMENT);
             assert!(time < 6_000, "{what}: it lasts {time} hundredths");
             let screens = names.iter().zip(screens).map(|(name, frames)| {
@@ -342,7 +342,24 @@ impl Person {
                 config.settle(&library, &mut snapshot);
                 snapshot.advance();
                 snapshot.compare(new);
-                let told = told(show, day as u64, &config, &library, &snapshot);
+                // To draw all of them takes long.
+                let turn = day as u64;
+                let told = if day % 10 == 0 {
+                    let (names, screens, told) =
+                        play(show, turn, &config, &library, &snapshot).unwrap();
+                    let time = screens.iter().flatten().count() * usize::from(MOMENT);
+                    assert!(time < 6_000, "{}, {day}: {time} hundredths", self.name);
+                    assert!(names.len() <= show.len() + 3);
+                    told
+                } else {
+                    told(
+                        &slides(show, turn, &library, &snapshot),
+                        turn,
+                        &config,
+                        &library,
+                        &snapshot,
+                    )
+                };
                 let what = format!("{}, {}", self.name, snapshot.collected);
                 let most = if day == 0 { 0 } else { 2 };
                 assert!(told.news.len() <= most, "{what}");

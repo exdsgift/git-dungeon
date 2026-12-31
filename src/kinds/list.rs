@@ -2,7 +2,10 @@
 
 use super::Scene;
 use super::common::{art, text};
-use crate::grid::Grid;
+use crate::agents::Agent;
+use crate::font::shape;
+use crate::grid::{Grid, SIDE};
+use crate::news::News;
 use crate::paint;
 use crate::palette::Ink;
 use crate::screen::List;
@@ -22,6 +25,10 @@ impl Items {
         }
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
     /// `scope` when its slots speak of one of the items.
     fn scope<'a>(&'a self, scope: &Scope<'a>, item: usize) -> Scope<'a> {
         let mut scope = *scope;
@@ -38,6 +45,144 @@ pub fn draw(list: &List, scope: &Scope, items: &Items) -> Option<Scene> {
     let frames = (0..items.len() * list.every).map(|t| moment(list, scope, items, t));
     let frames: Vec<Grid> = frames.collect();
     (!frames.is_empty()).then_some(Scene { frames })
+}
+
+/// How many moments what has just changed gleams.
+const GLEAM: usize = 12;
+
+/// A piece of news in a list: from which moment it shows, and the item it is about, by its position.
+pub struct Rise<'a> {
+    pub at: usize,
+    pub item: Option<usize>,
+    pub news: &'a News,
+}
+
+/// Goes from one of `stages` to the next at each piece of news, which are in the order of their moments:
+/// all the moments of a list before any of them, then after the first, and so on.
+pub fn rise(list: &List, stages: &[Vec<Grid>], rises: &[Rise]) -> Vec<Grid> {
+    let moment = |t: usize| {
+        let past = rises.iter().filter(|rise| rise.at <= t).count();
+        let mut grid = stages[past][t].clone();
+        for (nth, rise) in rises[..past].iter().enumerate() {
+            let changed =
+                |&(x, y): &(i32, i32)| stages[nth][t].get(x, y) != stages[nth + 1][t].get(x, y);
+            let cells = (0..SIDE).flat_map(|y| (0..SIDE).map(move |x| (x, y)));
+            let changed: Vec<(i32, i32)> = cells.filter(changed).collect();
+            let since = t - rise.at;
+            if since < GLEAM {
+                gleam(&mut grid, &changed, since);
+            }
+            match rise.news {
+                News::Level { .. } | News::AgentLevel { .. } => up(&mut grid, &changed),
+                News::Heart(agent) => {
+                    fill(&mut grid, &changed);
+                    if since % 4 < 2 && since < 6 {
+                        hop(&mut grid, list, rise.item, agent);
+                    }
+                }
+                News::Streak(_) => flare(&mut grid, since),
+                _ => {}
+            }
+        }
+        grid
+    };
+    (0..stages[0].len()).map(moment).collect()
+}
+
+/// Lights the cells that have changed, with the whole of their number.
+fn gleam(grid: &mut Grid, changed: &[(i32, i32)], since: usize) {
+    let ink = if since / 2 % 2 == 0 {
+        Ink::WHITE
+    } else {
+        Ink::GOLD
+    };
+    for &(x, y) in changed {
+        let number = (0..x)
+            .rev()
+            .take_while(|&x| is_one_of(grid, x, y, "0123456789"));
+        let from = number.last().unwrap_or(x);
+        for x in from..=x {
+            grid.dye(x, y, |now| if now == Ink::BLACK { now } else { ink });
+        }
+    }
+}
+
+/// An arrow after each number that has changed, where there is nothing.
+fn up(grid: &mut Grid, changed: &[(i32, i32)]) {
+    for &(x, y) in changed {
+        let is_free =
+            grid.get(x + 1, y) == Grid::new().get(x + 1, y) || is_one_of(grid, x + 1, y, "─");
+        if is_one_of(grid, x, y, "0123456789") && is_free {
+            grid.put(x + 1, y, '▲', Ink::GOLD, Ink::BLACK);
+        }
+    }
+}
+
+/// Fills the hearts beside the numbers that have changed.
+fn fill(grid: &mut Grid, changed: &[(i32, i32)]) {
+    for &(x, y) in changed {
+        if is_one_of(grid, x - 1, y, "♡") {
+            grid.put(x - 1, y, '♥', Ink::PINK, Ink::BLACK);
+        }
+    }
+}
+
+/// Lifts the portrait of an agent by a cell, where the file of the list has it.
+fn hop(grid: &mut Grid, list: &List, item: Option<usize>, agent: &str) {
+    let text = list
+        .item
+        .text
+        .iter()
+        .find(|text| text.say == "{agent.glyph}");
+    if let (Some(text), Some(item), Some(agent)) = (text, item, Agent::find(agent)) {
+        let nth = (item % list.per_page) as i32;
+        let x = list.at.0 + list.step.0 * nth + text.at.0;
+        let y = list.at.1 + list.step.1 * nth + text.at.1;
+        grid.put(x, y, ' ', Ink::BLACK, Ink::BLACK);
+        grid.put(x, y - 1, agent.glyph, agent.ink, Ink::BLACK);
+    }
+}
+
+/// The light of the torch goes along the frame, both ways, and dies out where it began last.
+fn flare(grid: &mut Grid, since: usize) {
+    const FASTER: usize = 3;
+    const LASTS: usize = 8;
+    let torch = (0..SIDE)
+        .find(|&x| is_one_of(grid, x, 0, "⟁"))
+        .unwrap_or(SIDE / 2);
+    let last = SIDE - 1;
+    let down = (0..last).map(|y| (last, y));
+    let back = (0..last).map(|x| (last - x, last));
+    let up = (0..last).map(|y| (0, last - y));
+    let frame = (0..last).map(|x| (x, 0)).chain(down).chain(back).chain(up);
+    for (at, (x, y)) in (0..).zip(frame) {
+        let far = (at - torch).unsigned_abs() as usize;
+        let far = far.min(4 * last as usize - far);
+        let (front, tail) = (since * FASTER, since.saturating_sub(LASTS) * FASTER);
+        if (tail..=front).contains(&far) {
+            let ink = if far + FASTER > front {
+                Ink::CREAM
+            } else {
+                Ink::GOLD
+            };
+            grid.dye(x, y, |now| if now == Ink::KHAKI { ink } else { now });
+        }
+    }
+    if since < LASTS && since % 2 == 0 {
+        grid.dye(
+            torch,
+            0,
+            |now| if now == Ink::BLACK { now } else { Ink::WHITE },
+        );
+    }
+}
+
+/// Whether a cell shows any of these characters.
+fn is_one_of(grid: &Grid, x: i32, y: i32, characters: &str) -> bool {
+    let shown = grid.get(x, y).map(|cell| cell.glyph);
+    characters
+        .chars()
+        .any(|c| shape(c).map(|shape| shape.index) == shown)
 }
 
 fn moment(list: &List, scope: &Scope, items: &Items, t: usize) -> Grid {
@@ -484,5 +629,64 @@ mod tests {
             println!("{name}: {} KB", gif.len() / 1024);
             fs::write(format!("out/lists/{name}.gif"), gif).unwrap();
         }
+    }
+
+    #[test]
+    fn what_has_changed_shows_at_its_moment_and_gleams() {
+        let list = shipped("party");
+        let now = Snapshot::example();
+        let agent = || "codex".to_owned();
+        let news = [
+            News::AgentLevel {
+                agent: agent(),
+                from: 7,
+            },
+            News::Heart(agent()),
+        ];
+        let stage = |past: usize| {
+            let before = crate::news::undone(&now, &news[past..]);
+            let items = Items::Agents(choose("auto", &before.agents).unwrap());
+            draw(&list, &profile(&before), &items).unwrap().frames
+        };
+        let stages = [0, 1, 2].map(stage);
+        let rises: Vec<Rise> = (0..)
+            .zip(&news)
+            .map(|(nth, news)| Rise {
+                at: 8 + 12 * nth,
+                item: Some(1),
+                news,
+            })
+            .collect();
+        let frames = rise(&list, &stages, &rises);
+        assert!(frames[..8] == stages[0][..8]);
+        let is = |t: usize, x, y, c, ink| frames[t].get(x, y) == cell(c, ink, Ink::BLACK);
+        // The level is on row 8, with its arrow until the end.
+        assert!(is(7, 6, 8, '7', Ink::CREAM) && is(8, 6, 8, '8', Ink::WHITE));
+        assert!(is(35, 6, 8, '8', Ink::CREAM) && is(35, 7, 8, '▲', Ink::GOLD));
+        assert!(is(19, 9, 8, '♡', Ink::WINE) && is(20, 9, 8, '♥', Ink::PINK));
+        // The agent hops, over the border of its box.
+        assert!(is(19, 2, 8, '⩌', Ink::ICE) && is(20, 2, 7, '⩌', Ink::ICE));
+        assert!(is(35, 2, 8, '⩌', Ink::ICE));
+    }
+
+    #[test]
+    fn the_light_of_the_torch_goes_all_along_the_frame() {
+        let list = shipped("party");
+        let news = News::Streak(100);
+        let frames = scene("party", &agents(3)).frames;
+        let rises = [Rise {
+            at: 8,
+            item: None,
+            news: &news,
+        }];
+        let lit = rise(&list, &[frames.clone(), frames.clone()], &rises);
+        let corners = [(15, 1), (15, 15), (0, 15), (0, 1)];
+        for (x, y) in corners {
+            let is_lit = |t: &usize| lit[*t].get(x, y) != frames[*t].get(x, y);
+            let times: Vec<usize> = (0..36).filter(is_lit).collect();
+            assert!(!times.is_empty() && times[0] >= 8, "{x}, {y}");
+            assert!(times.len() < 12 && times.len() == times[times.len() - 1] - times[0] + 1);
+        }
+        assert!(lit[..8] == frames[..8] && lit[32..] == frames[32..]);
     }
 }

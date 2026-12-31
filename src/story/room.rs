@@ -13,6 +13,10 @@ pub struct Visit {
     pub leaves: bool,
     /// Whether a star comes out of the chest.
     pub star: bool,
+    /// Whether one falls from above, as the project has just got it.
+    pub falls: bool,
+    /// Whether the party beats a skull, which stood for an issue that was closed.
+    pub beats: bool,
 }
 
 /// The visit of `room` for a project with so many stars.
@@ -23,6 +27,8 @@ pub fn visit(room: &Room, stars: u32) -> Visit {
         stop,
         leaves: stop + 1 < way.len(),
         star: stars > 0,
+        falls: false,
+        beats: false,
         way,
     }
 }

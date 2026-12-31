@@ -227,7 +227,7 @@ pub static AGENTS: [Agent; 27] = [
 impl Agent {
     /// The agent a person means by `text`: its id or its name, in any case, with or without
     /// spaces, and with or without a closing "Code" or "CLI", as in `Claude Code`.
-    fn find(text: &str) -> Option<&'static Agent> {
+    pub fn find(text: &str) -> Option<&'static Agent> {
         let plain = |text: &str| -> String {
             let letters = text.chars().filter(|c| c.is_ascii_alphanumeric());
             letters.map(|c| c.to_ascii_lowercase()).collect()
@@ -307,6 +307,12 @@ const HEARTS: [u32; 5] = [1, 5, 20, 50, 100];
 /// The hearts of an agent after some merged pull requests.
 pub fn hearts(merged: u32) -> u8 {
     HEARTS.iter().filter(|&&needed| merged >= needed).count() as u8
+}
+
+/// The most pull requests that a heart less than these stands for.
+pub fn a_heart_less(merged: u32) -> u32 {
+    let reached = HEARTS.iter().rfind(|&&needed| merged >= needed);
+    reached.map_or(merged, |needed| needed - 1)
 }
 
 /// The agents a comma-separated list asks for, in its order and each once, as `usage` knows them.

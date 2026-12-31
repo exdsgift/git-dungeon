@@ -41,6 +41,8 @@ pub struct Fight {
     /// The life the foe begins with.
     pub life: u64,
     pub turns: [Turn; 7],
+    /// Whether the last day is the best of eight weeks, to be told as news.
+    pub is_best: bool,
     /// How it looks this time, which changes nothing of the above.
     pub look: Look,
 }
@@ -115,6 +117,7 @@ pub fn fight(days: &[Day], collected: &str, merged: &[u32]) -> Fight {
         chapter: chapter(days, collected),
         life,
         turns,
+        is_best: false,
         look: Look::default(),
     }
 }

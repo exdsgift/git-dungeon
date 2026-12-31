@@ -4,9 +4,8 @@
 use crate::agents::{self, hearts};
 use crate::config::Config;
 use crate::data::{Repo, Snapshot, Usage, day_number};
-use crate::paint;
-use crate::screen::{Library, Of};
-use crate::show::{Slide, slides};
+use crate::screen::{Letter, Library, Of, Room};
+use crate::show::{Slide, room_in};
 use crate::story::fight::{Chapter, chapter};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,8 +27,9 @@ pub enum News {
     Project(usize),
     /// The streak has reached so many days.
     Streak(u32),
+    /// The person was on the floor `from`.
     Floor {
-        opens_zone: bool,
+        from: u32,
     },
     /// The person's level was `from`.
     Level {
@@ -91,6 +91,8 @@ pub struct Told {
     /// All the projects in it, by position.
     projects: BTreeSet<usize>,
     pub(crate) news: Vec<News>,
+    /// The screen that tells each, by its position among those of the game.
+    pub(crate) screens: Vec<usize>,
 }
 
 impl Snapshot {
@@ -213,8 +215,7 @@ fn facts(snapshot: &Snapshot) -> Vec<News> {
     let reached = |days: &u32| before.streak < *days && *days <= come.streak;
     facts.extend(STREAKS.into_iter().rfind(reached).map(News::Streak));
     if come.floor > before.floor {
-        let opens_zone = paint::zone(come.floor) != paint::zone(before.floor);
-        facts.push(News::Floor { opens_zone });
+        facts.push(News::Floor { from: before.floor });
     }
     if come.level > before.level {
         facts.push(News::Level { from: before.level });
@@ -248,18 +249,38 @@ fn is_best(snapshot: &Snapshot) -> bool {
     yesterday > others
 }
 
-/// What the game of a turn tells, among what it has a screen for. `names` are the screens it asks for, as
-/// in [`play`](crate::play).
+/// `snapshot` as it was before some of its news, for a screen where numbers go up.
+pub fn undone(snapshot: &Snapshot, news: &[News]) -> Snapshot {
+    let (mut before, mut come) = (snapshot.clone(), snapshot.come());
+    for one in news {
+        match one {
+            News::Level { from } => come.level = *from,
+            News::Streak(days) => come.streak = days - 1,
+            News::AgentLevel { agent, from } => {
+                come.agents.insert(agent.clone(), *from);
+            }
+            News::Heart(agent) => {
+                let used = before.agents.iter_mut().find(|used| used.agent == *agent);
+                if let Some(used) = used {
+                    used.merged = agents::a_heart_less(used.merged);
+                }
+            }
+            _ => {}
+        }
+    }
+    before.progress = Some(come);
+    before
+}
+
+/// What the game of a turn tells on these screens, among what they have a place for. One that was asked
+/// for by its name tells nothing.
 pub fn told(
-    names: &[String],
+    slides: &[Slide],
     turn: u64,
     config: &Config,
     library: &Library,
     snapshot: &Snapshot,
 ) -> Told {
-    let slides = slides(names, turn, library, snapshot);
-    let shows = |what: &dyn Fn(&Slide) -> bool| slides.iter().any(what);
-    let is_party = |slide: &Slide| party(slide, library).is_some();
     let pals = agents::choose(&config.agents, &snapshot.agents);
     let pals = pals.expect("the configuration names no unknown agent");
     // By itself the party turns all its pages, and in a game each turn has the next one.
@@ -269,51 +290,58 @@ pub fn told(
             .nth((turn % pages.len().max(1) as u64) as usize)
             .unwrap_or(&[]),
     };
-    let has_agent = |id: &str| {
-        shows(&|slide| {
-            let per_page = party(slide, library);
-            per_page.is_some_and(|per_page| page(per_page).iter().any(|pal| pal.id == id))
-        })
-    };
-    let is_told = |one: &News| match one {
+    let first = |what: &dyn Fn(&Slide) -> bool| slides.iter().position(what);
+    let screen = |one: &News| match one {
         // The foe sleeps in a week of rest, also when it is asked for by name.
         News::BestDay => {
             let chapter = chapter(&snapshot.days, &snapshot.collected);
-            chapter != Chapter::Rest && shows(&|slide| matches!(slide, Slide::Fight(_)))
+            let fight = first(&|slide| matches!(slide, Slide::Fight(_)));
+            fight.filter(|_| chapter != Chapter::Rest)
         }
-        News::Project(at) => {
-            shows(&|slide| matches!(slide, Slide::Place { project, .. } if project == at))
+        News::Project(at) => first(
+            &|slide| matches!(slide, Slide::Place { project, is_named: false, .. } if project == at),
+        ),
+        News::Streak(_) | News::Level { .. } => first(&|slide| party(slide, library).is_some()),
+        News::Floor { .. } => first(&|slide| room(slide, library).is_some()),
+        News::AgentLevel { agent, .. } | News::Heart(agent) => first(&|slide| {
+            let per_page = party(slide, library);
+            per_page.is_some_and(|per_page| page(per_page).iter().any(|pal| pal.id == agent))
+        }),
+        News::Star(at) => {
+            first(&|slide| room(slide, library).is_some_and(|(_, project)| project == *at))
         }
-        // Without agents there is no such screen.
-        News::Streak(_) | News::Level { .. } => !pals.is_empty() && shows(&is_party),
-        News::Floor { .. } => shows(&|slide| room(slide).is_some()),
-        News::AgentLevel { agent, .. } | News::Heart(agent) => has_agent(agent),
-        News::Issue(at) | News::Star(at) => shows(&|slide| room(slide) == Some(*at)),
+        // It takes a skull to beat one.
+        News::Issue(at) => first(&|slide| {
+            let has_skulls = |(room, project): (&Room, usize)| {
+                project == *at && !room.place.map.spots(Letter::Foe).is_empty()
+            };
+            room(slide, library).is_some_and(has_skulls)
+        }),
     };
+    let told = facts(snapshot).into_iter();
+    let told = told.filter_map(|one| Some((screen(&one)?, one)));
+    let (screens, news) = told.take(MOST).unzip();
     let project = |slide: &Slide| match slide {
         Slide::Place { project, .. } => Some(*project),
-        _ => room(slide),
+        _ => room_in(slide, library).map(|(_, project)| project),
     };
     Told {
         projects: slides.iter().filter_map(project).collect(),
-        news: facts(snapshot)
-            .into_iter()
-            .filter(is_told)
-            .take(MOST)
-            .collect(),
+        news,
+        screens,
     }
 }
 
-/// The project whose room a screen is.
-fn room(slide: &Slide) -> Option<usize> {
+/// The room of a screen and the position of its project, but for one that was asked for by its name.
+fn room<'a>(slide: &'a Slide, library: &'a Library) -> Option<(&'a Room, usize)> {
     match slide {
-        Slide::Room { project, .. } | Slide::Dug { project, .. } => Some(*project),
-        _ => None,
+        Slide::Room { is_named: true, .. } => None,
+        _ => room_in(slide, library),
     }
 }
 
 /// How many agents a page of a screen has, if it lists them.
-fn party(slide: &Slide, library: &Library) -> Option<usize> {
+pub fn party(slide: &Slide, library: &Library) -> Option<usize> {
     let Slide::List(name) = slide else {
         return None;
     };
@@ -325,6 +353,7 @@ fn party(slide: &Slide, library: &Library) -> Option<usize> {
 mod tests {
     use super::*;
     use crate::data::civil_date;
+    use crate::show::slides;
     use News::{AgentLevel, BestDay, Floor, Heart, Issue, Level, Project as New, Star, Streak};
 
     /// The screens of the default game that a piece of news may be on: of one project, the first at
@@ -359,7 +388,12 @@ mod tests {
     fn game(show: &str, turn: u64, snapshot: &Snapshot) -> Told {
         let show: Vec<String> = show.split(' ').map(str::to_owned).collect();
         let library = Library::load(None).unwrap();
-        told(&show, turn, &Config::default(), &library, snapshot)
+        let slides = slides(&show, turn, &library, snapshot);
+        // As in a game, a list of nobody is no screen.
+        let is_empty =
+            |slide: &Slide| party(slide, &library).is_some() && snapshot.agents.is_empty();
+        let slides: Vec<Slide> = slides.into_iter().filter(|one| !is_empty(one)).collect();
+        told(&slides, turn, &Config::default(), &library, snapshot)
     }
 
     fn news(show: &str, turn: u64, snapshot: &Snapshot) -> Vec<News> {
@@ -388,9 +422,8 @@ mod tests {
             from,
         };
         type Change = fn(&mut Marks);
-        let cases: [(Change, News); 11] = [
-            (|marks| marks.floor = 39, Floor { opens_zone: false }),
-            (|marks| marks.floor = 30, Floor { opens_zone: true }),
+        let cases: [(Change, News); 10] = [
+            (|marks| marks.floor = 39, Floor { from: 39 }),
             (|marks| marks.level = 21, Level { from: 21 }),
             (|marks| marks.streak = 99, Streak(100)),
             // The highest of three.
@@ -536,7 +569,7 @@ mod tests {
             BestDay,
             New(0),
             Streak(100),
-            Floor { opens_zone: false },
+            Floor { from: 39 },
             Level { from: 22 },
             AgentLevel {
                 agent: agent(),

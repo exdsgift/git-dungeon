@@ -1,8 +1,9 @@
 //! A project as a room in the tunnels, which the party walks through.
 
 use super::{Hero, Scene, encounter};
-use crate::encounter::Encounter;
-use crate::grid::Grid;
+use crate::data::Repo;
+use crate::encounter::{self as meetings, Encounter};
+use crate::grid::{Grid, SIDE};
 use crate::paint;
 use crate::palette::Ink;
 use crate::screen::{Letter, Map, Place, Room};
@@ -14,6 +15,19 @@ const REST: usize = 20;
 
 /// How many moments after they stop the chest opens.
 pub const OPENS: usize = 3;
+
+/// How many moments after they stop a new star lands, and how many it takes for each cell.
+const LANDS: usize = 4;
+const FALL: usize = 2;
+
+/// How many moments after they stop they strike the skull of a closed issue, how many the blow flies at
+/// most, and how many the skull still takes to vanish.
+const STRIKES: usize = 5;
+const FLIES: usize = 5;
+const FADES: usize = 10;
+
+/// What is said of it, the longest that has room.
+const CLOSED: [&str; 2] = ["Issue closed", "Closed!"];
 
 /// Where the minimap has its projects, in their order: the second row goes back.
 const MINIMAP: [(i32, i32); 6] = [(1, 1), (2, 1), (3, 1), (3, 2), (2, 2), (1, 2)];
@@ -38,6 +52,13 @@ pub fn draw(
         grid
     });
     let mut frames: Vec<Grid> = frames.collect();
+    if visit.beats
+        && let Some((x, y, words)) = closed(room)
+    {
+        for grid in frames.iter_mut().skip(visit.stop * 2 + STRIKES + FLIES) {
+            grid.say(x, y, words, Ink::CREAM, Ink::BLACK);
+        }
+    }
     depth(&mut frames, &room.place.map, scope.snapshot.come().floor);
     Scene { frames }
 }
@@ -83,7 +104,13 @@ fn moment(room: &Room, visit: &Visit, scope: &Scope, pals: &[Pal], hero: &Hero, 
 
     let place = opened.as_ref().unwrap_or(&room.place);
     let (map, seed) = (&place.map, place.seed);
-    let skulls = super::skulls(map, scope);
+    // The skull that falls is there too, over those of the open issues.
+    let one_more = scope.repo.map(|repo| Repo {
+        issues: repo.issues.saturating_add(u32::from(visit.beats)),
+        ..repo.clone()
+    });
+    let repo = one_more.as_ref();
+    let mut skulls = super::skulls(map, &Scope { repo, ..*scope });
     let (left, top) = room.chest;
     // In the tunnels shadows fall straight down, and the party casts none.
     let shaded = skulls.iter().map(|&(spot, _)| spot).chain([room.chest]);
@@ -109,11 +136,19 @@ fn moment(room: &Room, visit: &Visit, scope: &Scope, pals: &[Pal], hero: &Hero, 
         let chest = if is_open { '⊔' } else { '⧇' };
         grid.put(left, top, chest, Ink::GOLD, Ink::BLACK);
     }
-    if is_open && !bites && is_here && visit.star {
+    if is_open && !bites && is_here && visit.star && !visit.falls {
         let ink = if t % 2 == 0 { Ink::GOLD } else { Ink::CREAM };
         grid.put(left, top - 1, '★', ink, Ink::BLACK);
     }
 
+    let spots: Vec<(i32, i32)> = skulls.iter().map(|&(spot, _)| spot).collect();
+    let beaten = beaten(visit, &spots);
+    let blow = beaten.and_then(|(_, flies)| Some((t.checked_sub(stops + STRIKES)?, flies)));
+    if let Some((since, flies)) = blow
+        && since >= flies
+    {
+        skulls.retain(|&(spot, _)| Some(spot) != beaten.map(|(spot, _)| spot));
+    }
     for (i, ((x, y), skull)) in skulls.into_iter().enumerate() {
         let step = t / 12 % 2 == i % 2 && (t + i * 4) / 5 % 2 == 0;
         paint::creature(&mut grid, x, y, skull, Ink::PINK, step);
@@ -137,11 +172,112 @@ fn moment(room: &Room, visit: &Visit, scope: &Scope, pals: &[Pal], hero: &Hero, 
             paint::creature(&mut grid, x, y, glyph, ink, step);
         }
     }
-    super::common(&mut grid, &place.common, scope, t);
+    if let (Some((spot, _)), Some((since, flies))) = (beaten, blow) {
+        beat(&mut grid, visit.way[visit.stop], spot, since, flies);
+    }
+    let landed = t.checked_sub(stops + LANDS);
+    if visit.falls {
+        star(&mut grid, landing(room, visit, &spots), t, stops + LANDS);
+    }
+    // The star counts as soon as it has landed.
+    let one_less = scope.repo.map(|repo| Repo {
+        stars: repo.stars - u32::from(visit.falls && landed.is_none()),
+        ..repo.clone()
+    });
+    let repo = one_less.as_ref();
+    super::common(&mut grid, &place.common, &Scope { repo, ..*scope }, t);
+    if visit.falls && landed.is_some_and(|since| since < 8 && since / 2 % 2 == 0) {
+        for x in SIDE / 2..SIDE {
+            grid.dye(x, 0, |ink| if ink == Ink::GOLD { Ink::WHITE } else { ink });
+        }
+    }
     if let Some(meeting) = meeting {
         encounter::words(&mut grid, meeting, since);
     }
     grid
+}
+
+/// Where there is rock to say that an issue was closed, as low as can be, and in which words.
+fn closed(room: &Room) -> Option<(i32, i32, &'static str)> {
+    let rows = |words| (1..=meetings::WORDS_ROW).rev().map(move |y| (words, y));
+    let mut places = CLOSED.into_iter().flat_map(rows);
+    places.find_map(|(words, y)| {
+        let x = meetings::words(room, None, words, y)?;
+        // The corner is of the minimap and of the floor below it.
+        (x > DEPTH.0 + 2 || y > DEPTH.1).then_some((x, y, words))
+    })
+}
+
+/// The skull that the party beats, the nearest to where it stands by the chest, and how many moments the
+/// blow flies there.
+fn beaten(visit: &Visit, spots: &[(i32, i32)]) -> Option<((i32, i32), usize)> {
+    let (x, y) = visit.way[visit.stop];
+    let far = |&(to_x, to_y): &(i32, i32)| (to_x - x).abs().max((to_y - y).abs());
+    let spots = spots.iter().filter(|_| visit.beats);
+    let spot = spots.min_by_key(|spot| far(spot))?;
+    Some((*spot, (far(spot) as usize).min(FLIES)))
+}
+
+/// The blow that flies from the hero to a skull, and how that vanishes.
+fn beat(grid: &mut Grid, from: (i32, i32), (x, y): (i32, i32), since: usize, flies: usize) {
+    let Some(since) = since.checked_sub(flies) else {
+        let part =
+            |from: i32, to: i32| from + (to - from) * (since + 1) as i32 / (flies + 1) as i32;
+        let (x, y) = (part(from.0, x), part(from.1, y));
+        return grid.put(x, y, '✕', Ink::GOLD, Ink::BLACK);
+    };
+    match since {
+        ..2 => {
+            paint::creature(grid, x, y, '✕', Ink::WHITE, false);
+        }
+        2..8 => {
+            let ink = if since / 2 % 2 == 0 {
+                Ink::STONE
+            } else {
+                Ink::ASH
+            };
+            paint::creature(grid, x, y, '☠', ink, true);
+        }
+        8..FADES => grid.put(x, y, '∘', Ink::KHAKI, Ink::BLACK),
+        _ => return,
+    }
+    // As a blow in a fight.
+    grid.say(x, y - 1, "-1", Ink::GOLD, Ink::BLACK);
+}
+
+/// Where a new star lands: beside the chest, where nobody walks and nothing is, or else on it.
+fn landing(room: &Room, visit: &Visit, spots: &[(i32, i32)]) -> (i32, i32) {
+    let (x, y) = room.chest;
+    let beside = [(1, 0), (-1, 0), (1, 1), (-1, 1), (1, -1), (-1, -1)];
+    let mut beside = beside.into_iter().map(|(dx, dy)| (x + dx, y + dy));
+    let covered = meetings::covered(room);
+    let is_free = |&(x, y): &(i32, i32)| {
+        let mut taken = visit.way.iter().chain(spots);
+        let is_taken = taken.any(|&(left, top)| left == x && (top == y || top + 1 == y));
+        meetings::is_bare(&room.place.map, (x, y)) && !is_taken && !covered.contains(&(x, y))
+    };
+    beside.find(is_free).unwrap_or((x, y - 1))
+}
+
+/// A star that comes down to a cell, where it is at the moment `lands`, and stays there.
+fn star(grid: &mut Grid, (x, y): (i32, i32), t: usize, lands: usize) {
+    let up = (lands.saturating_sub(t)).div_ceil(FALL) as i32;
+    let mut put = |x: i32, y: i32, glyph, ink| {
+        // The corner is of the minimap and of the floor below it.
+        if (1..SIDE - 1).contains(&y) && (x > DEPTH.0 + 2 || y > DEPTH.1) {
+            grid.put(x, y, glyph, ink, Ink::BLACK);
+        }
+    };
+    if up > 0 {
+        put(x, y - up - 2, '∙', Ink::KHAKI);
+        put(x, y - up - 1, '∙', Ink::GOLD);
+    } else if t < lands + 4 {
+        for dx in [-1, 1] {
+            put(x + dx, y - 1, '∙', Ink::GOLD);
+        }
+    }
+    let ink = if t % 2 == 0 { Ink::GOLD } else { Ink::CREAM };
+    put(x, y - up, '★', ink);
 }
 
 /// Draws the six projects around this one: behind the party, here, and still dark.
@@ -621,5 +757,85 @@ mod tests {
                 fs::write(format!("out/rooms/{name}{kind}.gif"), gif).unwrap();
             }
         }
+    }
+
+    /// The shipped rooms, and some of those that no file has.
+    fn many() -> Vec<Room> {
+        let dug = (0..60).filter_map(dig::room);
+        rooms().into_values().chain(dug).collect()
+    }
+
+    #[test]
+    fn a_new_star_lands_where_nobody_walks_and_then_counts() {
+        let snapshot = Snapshot::example();
+        let repo = repo("atlas", 342, 2);
+        let mut on_the_chest = 0;
+        for room in many() {
+            let mut visit = visit(&room, 342);
+            visit.falls = true;
+            let scene = draw(
+                &room,
+                &visit,
+                &scope(&snapshot, &repo),
+                &pals(2),
+                &HERO,
+                0,
+                6,
+            );
+            check(&scene, &[]);
+            let skulls: Vec<_> = room.place.map.spots(Letter::Foe);
+            let (x, y) = landing(&room, &visit, &skulls);
+            on_the_chest += usize::from((x, y) == (room.chest.0, room.chest.1 - 1));
+            let lands = visit.stop * 2 + LANDS;
+            let is_there = |t: usize| {
+                let stars = [Ink::GOLD, Ink::CREAM].map(|ink| cell('★', ink, Ink::BLACK));
+                stars.contains(&scene.frames[t].get(x, y))
+            };
+            assert!((lands..scene.frames.len()).all(is_there));
+            assert!(!is_there(lands - 1));
+            let digit = |t: usize, c| {
+                let inks = [Ink::GOLD, Ink::WHITE].map(|ink| cell(c, ink, Ink::BLACK));
+                inks.contains(&scene.frames[t].get(14, 0))
+            };
+            assert!(digit(lands - 1, '1') && digit(lands, '2'));
+        }
+        assert!(on_the_chest < 10, "{on_the_chest}");
+    }
+
+    #[test]
+    fn a_closed_issue_is_a_skull_more_that_vanishes() {
+        let snapshot = Snapshot::example();
+        let mut said = 0;
+        for room in many() {
+            let spots = room.place.map.spots(Letter::Foe);
+            for issues in [0, 1, 99] {
+                let repo = repo("atlas", 3, issues);
+                let mut visit = visit(&room, 3);
+                visit.beats = true;
+                let scene = draw(
+                    &room,
+                    &visit,
+                    &scope(&snapshot, &repo),
+                    &pals(2),
+                    &HERO,
+                    0,
+                    6,
+                );
+                check(&scene, &[]);
+                let skulls = |t: usize| {
+                    let pink = ['🕱', '☠'].map(|c| cell(c, Ink::PINK, Ink::BLACK));
+                    let is_skull =
+                        |&&(x, y): &&(i32, i32)| pink.contains(&scene.frames[t].get(x, y));
+                    spots.iter().filter(is_skull).count()
+                };
+                let shown = spots.len().min(issues as usize + 1);
+                assert_eq!(skulls(2), shown);
+                let gone = visit.stop * 2 + STRIKES + FLIES + FADES;
+                assert_eq!(skulls(gone.min(scene.frames.len() - 1)), shown - 1);
+            }
+            said += usize::from(closed(&room).is_some());
+        }
+        // Most have some rock to say it on.
+        assert!(said > 50, "{said}");
     }
 }

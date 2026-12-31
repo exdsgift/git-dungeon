@@ -94,7 +94,7 @@ pub struct Meeting {
 /// Without, it goes where nothing is and changes nothing. None if no place does.
 pub fn meet(room: &Room, encounter: Encounter, seed: i64, skulls: Option<usize>) -> Option<Room> {
     // Most rooms have no space for the words, which is soon known.
-    words(room, None, encounter)?;
+    words(room, None, encounter.words(), WORDS_ROW)?;
     let visit = visit(room, 0);
     let spots = spots(room, &visit, encounter).into_iter().zip(0..);
     let mut spots: Vec<_> = spots.map(|(spot, nth)| (noise(seed, nth), spot)).collect();
@@ -122,7 +122,7 @@ pub fn meet(room: &Room, encounter: Encounter, seed: i64, skulls: Option<usize>)
             return None;
         }
         let opened = (encounter == Encounter::Secret).then(|| open(&met.place.map, &cells));
-        let words = words(room, opened.as_ref(), encounter)?;
+        let words = words(room, opened.as_ref(), encounter.words(), WORDS_ROW)?;
         met.meeting = Some(Meeting {
             encounter,
             cells,
@@ -291,7 +291,7 @@ fn taken(room: &Room, encounter: Encounter) -> BTreeSet<Cell> {
 
 /// The cells where the file of a room puts a picture or a text. How long a text is depends on the data, so it
 /// has its whole row.
-fn covered(room: &Room) -> BTreeSet<Cell> {
+pub fn covered(room: &Room) -> BTreeSet<Cell> {
     let common = &room.place.common;
     let rows = common.text.iter().map(|text| text.at.1);
     let mut covered: BTreeSet<Cell> = rows.flat_map(|y| (0..SIDE).map(move |x| (x, y))).collect();
@@ -310,7 +310,7 @@ fn around(&(x, y): &Cell) -> impl Iterator<Item = Cell> + use<> {
 }
 
 /// Whether one can walk there, and nothing stands on it.
-fn is_bare(map: &Map, (x, y): Cell) -> bool {
+pub fn is_bare(map: &Map, (x, y): Cell) -> bool {
     [Letter::Ground, Letter::Floor, Letter::Path].contains(&map.at(x, y))
 }
 
@@ -398,16 +398,16 @@ fn open(map: &Map, cells: &[Cell]) -> Map {
     opened
 }
 
-/// The column where the words may begin, as near to the middle as can be: only over rock, where the file
+/// The column where some words may begin in a row, as near to the middle as can be: only over rock, where the file
 /// of the room puts nothing.
-fn words(room: &Room, opened: Option<&Map>, encounter: Encounter) -> Option<i32> {
+pub fn words(room: &Room, opened: Option<&Map>, words: &str, row: i32) -> Option<i32> {
     let covered = covered(room);
     let is_rock = |x: i32| {
         let maps = [Some(&room.place.map), opened];
-        let is_rock = |map: &Map| map.at(x, WORDS_ROW) == Letter::Rock;
-        maps.into_iter().flatten().all(is_rock) && !covered.contains(&(x, WORDS_ROW))
+        let is_rock = |map: &Map| map.at(x, row) == Letter::Rock;
+        maps.into_iter().flatten().all(is_rock) && !covered.contains(&(x, row))
     };
-    let long = letters(encounter.words()).count() as i32;
+    let long = letters(words).count() as i32;
     let fits = |&left: &i32| (left..left + long).all(is_rock);
     let starts = (1..SIDE - long).filter(fits);
     starts.min_by_key(|left| (2 * left + long - SIDE).abs())
