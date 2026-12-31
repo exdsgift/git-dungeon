@@ -5,6 +5,7 @@ mod common;
 pub mod fight;
 pub mod list;
 pub mod place;
+pub mod rest;
 pub mod room;
 pub mod title;
 
@@ -137,6 +138,15 @@ pub mod tests {
         looks.map(pal).into_iter().take(count).collect()
     }
 
+    /// The hero and so many agents, as a fight and a rest take them.
+    pub fn party(agents: usize) -> Vec<(char, Ink)> {
+        let friends = pals(agents).into_iter().map(|pal| (pal.glyph, pal.ink));
+        [(HERO.glyph, HERO.ink)]
+            .into_iter()
+            .chain(friends)
+            .collect()
+    }
+
     /// The scope of a screen that shows no project.
     pub fn profile(snapshot: &Snapshot) -> Scope<'_> {
         Scope {
@@ -191,10 +201,16 @@ pub mod tests {
             scenes.push((format!("lists/{name}"), scene));
         }
         scenes.push(("chart".to_owned(), chart::draw(&person, 9)));
-        let turns = story::fight::turns(snapshot.week());
+        let week = story::fight::fight(&snapshot.days, &snapshot.collected, &[1, 1]);
         for (name, foe) in &library.foes {
-            let scene = fight::draw(&library.fights[&foe.arena], foe, &turns, &person);
+            let arena = &library.fights[&foe.arena];
+            let scene = fight::draw(arena, foe, &week, &party(2), &person);
             scenes.push((format!("foes/{name}"), scene));
+        }
+        for rest in rest::Rest::ALL {
+            let (stage, foe) = (&library.rests[rest.name()], &library.foes["bug"]);
+            let scene = rest::draw(rest, stage, foe, &party(2), &person);
+            scenes.push((format!("rests/{}", rest.name()), scene));
         }
 
         let count = |grid: &Grid, c: char| {

@@ -6,6 +6,7 @@ use crate::grid::{Grid, SIDE};
 use crate::paint::{self, Cells};
 use crate::palette::Ink;
 use crate::slots::Scope;
+use crate::story;
 use std::{iter, slice};
 
 /// How many moments the crosshair stays on a day.
@@ -34,8 +35,8 @@ const MONTHS: [&str; 12] = [
 /// A day and its cell on the map.
 type Spot<'a> = ((i32, i32), &'a Day);
 
-/// Draws the map, beside three numbers: the active days of the week, the pull requests merged in
-/// it and the open `issues` of the projects shown.
+/// Draws the map, beside three numbers: the active days of the last seven whole ones, the pull requests
+/// merged in them and the open `issues` of the projects shown.
 pub fn draw(scope: &Scope, issues: u32) -> Scene {
     let snapshot = scope.snapshot;
     let today = today(snapshot);
@@ -128,7 +129,8 @@ fn stops(map: &[Spot]) -> Vec<usize> {
 
 /// Draws a box for each number, which stands over its corner and has two digits at most.
 fn tallies(grid: &mut Grid, snapshot: &Snapshot, issues: u32) {
-    let active = snapshot.week().iter().filter(|day| day.count > 0).count();
+    let week = story::fight::week(&snapshot.days, &snapshot.collected);
+    let active = week.into_iter().filter(|&count| count > 0).count();
     for (y, sign, ink, number, number_ink) in [
         (1, '†', Ink::GOLD, active as u32, Ink::WHITE),
         (4, '⛨', Ink::BLUE, snapshot.merged_week, Ink::WHITE),
@@ -347,6 +349,16 @@ mod tests {
             assert!(says(grid, x, 6, shown, Ink::WHITE), "{count}");
             assert!(says(grid, x, 9, shown, Ink::PINK), "{count}");
         }
+    }
+
+    #[test]
+    fn today_is_on_the_map_but_not_yet_in_the_week() {
+        // The example was read on this day.
+        let mut days = days("2026-12-30", &[1, 0, 1, 1, 0, 0, 0, 0, 9]);
+        let active = |days: &[Day]| chart(days.to_vec()).frames[0].get(3, 3);
+        assert_eq!(active(&days), cell('2', Ink::WHITE, Ink::BLACK));
+        days.pop();
+        assert_eq!(active(&days), cell('2', Ink::WHITE, Ink::BLACK));
     }
 
     #[test]

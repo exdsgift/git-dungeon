@@ -1,0 +1,21 @@
+# A lake at night, with a pier. The party, the line, the fish and the light on the water come from the
+# program.
+kind = "fight"
+title = "Rest"
+
+[[art]]   # the moon
+at = [11, 2]
+glyphs  = ["🭅🭐", "🭀🭋"]
+inks    = ["yy", "kk"]
+grounds = ["  ", "yy"]
+
+[[art]]   # the other side
+at = [11, 8]
+glyphs = ["  🭈🭆", "🭈🭆██"]
+inks   = ["  ii", "iiii"]
+
+[[art]]   # the shore goes down into the lake
+at = [1, 10]
+glyphs  = ["██🭑🬽          ", "████🭑🬽        ", "██████🭑🬽      ", "████████🭑🬽    ", "██████████🭑🬽  "]
+inks    = ["pppp          ", "pppppp        ", "pppppppp      ", "pppppppppp    ", "pppppppppppp  "]
+grounds = ["  II          ", "    II        ", "      II      ", "        bb    ", "          bb  "]

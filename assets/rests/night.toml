@@ -1,0 +1,14 @@
+# Everybody sleeps under the stars, also the foe, far away on its hill. The sleepers and the star that
+# falls come from the program.
+kind = "fight"
+title = "Rest"
+
+[[art]]   # the hill of the foe, and those before it
+at = [1, 8]
+glyphs = ["      🭈🭆████🭑🬽", "    🭈🭆████████", "🭑🬽🭈🭆██████████"]
+inks   = ["      nnnnnnnn", "    nnnnnnnnnn", "nnnnnnnnnnnnnn"]
+
+[[art]]   # the meadow
+at = [1, 13]
+glyphs = ["🮎🮎🮎🮎🮎🮎🮎🮎🮎🮎🮎🮎🮎🮎", " ∙    ∘    ∙  "]
+inks   = ["pppppppppppppp", " p    p    p  "]
