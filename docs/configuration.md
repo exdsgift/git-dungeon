@@ -12,6 +12,7 @@ when that file changes on the main branch.
 - [Encounters and weather](#encounters-and-weather)
 - [What is new since the last game](#what-is-new-since-the-last-game)
 - [In the workflow](#in-the-workflow)
+- [The picture elsewhere](#the-picture-elsewhere)
 - [On the command line](#on-the-command-line)
 - [What is read](#what-is-read)
 - [When something is wrong](#when-something-is-wrong)
@@ -239,13 +240,17 @@ the next game never has the same variant of the foe, nor the same piece of loot.
 
 ## In the workflow
 
-You rarely need these. They go under `with:`, below the line that calls the Action:
+You rarely need these. They go under `with:`, at the end of the workflow, in line with `uses`:
 
 ```yaml
-- uses: exdsgift/git-dungeon@v0
-  with:
-    turn: 3
+jobs:
+  dungeon:
+    uses: exdsgift/git-dungeon/.github/workflows/play.yml@v0
+    with:
+      turn: "3"
 ```
+
+Keep the quotes around a number. A name that is not in this table is an error, and nothing runs.
 
 | Input     | Default              | What it does                                                    |
 | --------- | -------------------- | --------------------------------------------------------------- |
@@ -253,15 +258,61 @@ You rarely need these. They go under `with:`, below the line that calls the Acti
 | `config`  | `dungeon.toml`       | The configuration, if it has another name                       |
 | `screens` | `dungeon`            | The folder of your own screens, if it has another name          |
 | `turn`    | the run's number     | Which game to play, counted from 0; a fixed number keeps one    |
-| `token`   | the built-in token   | Keep the default; see [What is read](#what-is-read)             |
 
 With another `config` or `screens`, change the names under `paths:` too, or the workflow will not run when
-you push them. There is also `output-dir`, for a workflow of your own: the other steps of this one look for
-the pictures in `out`.
+you push them.
 
-The Action has one output, `old`. It is `true` when the profile it played was read more than 7 days ago,
-because GitHub could not be read since, and `false` otherwise. The last step of the example workflow fails on it,
-so that GitHub writes to you.
+### The Action by itself
+
+For steps of your own, or another runner, call the Action in a job of yours. It draws the pictures and
+publishes nothing:
+
+```yaml
+- uses: exdsgift/git-dungeon@v0
+```
+
+It takes the inputs above and two more: `output-dir`, the folder for the pictures and `dungeon.json`, which is
+`out` without it, and `token`. Keep the default token; see [What is read](#what-is-read).
+
+It has one output, `old`. It is `true` when the profile it played was read more than 7 days ago, because GitHub
+could not be read since, and `false` otherwise.
+
+[play.yml](../.github/workflows/play.yml), the workflow that the short one calls, shows how to publish the
+pictures and how to fail on `old`, so that GitHub writes to you. If you start from a copy of it, write
+`exdsgift/git-dungeon@v0` in place of `$/`.
+
+## The picture elsewhere
+
+The picture is a file with an address, so a website, a portfolio or the README of another project can show it.
+
+**If the game is already on your profile**, you need no other workflow. Use the same address, with your
+username in place of both `LOGIN`:
+
+```html
+<img src="https://raw.githubusercontent.com/LOGIN/LOGIN/dungeon/dungeon.gif" width="320" loading="lazy" alt="My GitHub as a dungeon">
+```
+
+Or in Markdown:
+
+```markdown
+![My GitHub as a dungeon](https://raw.githubusercontent.com/LOGIN/LOGIN/dungeon/dungeon.gif)
+```
+
+**If it is not**, put [the same workflow](../README.md#set-it-up) in any public repository of yours, such as the
+one of your website, and `dungeon.toml` too, if you want one. The address has the owner and the name of that
+repository: `https://raw.githubusercontent.com/OWNER/REPOSITORY/dungeon/dungeon.gif`.
+
+**If the repository belongs to an organization**, write your username as the `login`
+[in the workflow](#in-the-workflow), as the default is the owner of the repository. The organization must also
+allow public reusable workflows, in its settings for Actions.
+
+Good to know:
+
+- The picture is [3 to 4 MB with two projects](#the-script-of-a-game). With `loading="lazy"`, a browser takes it
+  only when the reader comes near it.
+- GitHub keeps a picture for 5 minutes, so a new game may take that long to show.
+- A website with a Content Security Policy must allow `raw.githubusercontent.com` under `img-src`.
+- The picture of a private repository does not show.
 
 ## On the command line
 
@@ -321,8 +372,8 @@ program would hold a key to all that the token opens.
 - **GitHub could not be read.** The program tries again, then the game goes on with your profile as it was last read, and
   the run warns you. `collected`, in the `dungeon.json` beside the picture, is the day of that. The
   warning says what is wrong, and the next run that reads your profile puts it right. After more than 7 days
-  the run also fails, once the picture is published, if your workflow has the last step of the example; for an
-  older copy the [changelog](../CHANGELOG.md) has the lines to add. Only the first run cannot do without GitHub.
+  the run also fails, once the picture is published. If your workflow is an older and longer copy, it may only warn:
+  put [the short one](../README.md#set-it-up) in its place. Only the first run cannot do without GitHub.
 - **A project of yours is gone.** One that you named in `projects` and that was deleted or made private is left out,
   and each run warns you until you take it out of `dungeon.toml`. If it was never found, the run stops instead, as
   the name is probably mistyped.
