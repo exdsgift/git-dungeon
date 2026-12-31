@@ -172,6 +172,8 @@ fn run(options: &Options, read: Reader) -> Result<String, Box<dyn Error>> {
             });
             match read(login, &config.projects, &places) {
                 Ok((mut snapshot, gone)) => {
+                    // Those of the projects that had another name.
+                    places.append(&mut snapshot.places);
                     // What the configuration names was found, now or before: also an old name that
                     // GitHub redirects, and a project after the last one shown.
                     for name in config.projects.iter().filter(|name| name.contains('/')) {

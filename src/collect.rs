@@ -108,7 +108,8 @@ const PULL_REQUESTS: &str = "query($login: String!, $after: String) { user(login
 /// Reads what GitHub shows of `login`. `projects` are names as `owner/name`, which always have a
 /// place, and `AUTO`, which fills the others with the repositories of the most recent commits.
 /// `known` are the places of the last snapshot, by project: a name that GitHub no longer has is told
-/// apart, and left out, if it is there, or else it is an error.
+/// apart, and left out, if it is there, or else it is an error. A project that has another name now comes
+/// with the place it had.
 pub fn collect(
     login: &str,
     projects: &[String],
@@ -118,14 +119,16 @@ pub fn collect(
     let from = format!("{}T00:00:00Z", civil_date(today - LATELY));
     let profile = ask(login, PROFILE, &[("login", login), ("from", &from)])?;
     let profile = parse_profile(&profile, login)?;
-    let (repos, gone) = choose(projects, &profile.recent, known, |name| {
+    let find = |name: &str| {
         // A name without an owner is one GitHub does not have either.
         let (owner, short) = name.split_once('/').unwrap_or(("", name));
         parse_project(
             &ask(name, PROJECT, &[("owner", owner), ("name", short)])?,
             name,
         )
-    })?;
+    };
+    let (repos, gone) = choose(projects, &profile.recent, known, find)?;
+    let places = renamed(&repos, &profile.recent, known, find);
     let (stars, languages) = add_up(&pages(login, "repositories", OWNED, parse_owned)?);
     let pulls = pages(login, "pull requests", PULL_REQUESTS, parse_pulls)?;
     let snapshot = Snapshot {
@@ -138,7 +141,7 @@ pub fn collect(
         languages,
         agents: agents::count(&pulls),
         merged_week: merged_week(&pulls, today),
-        places: BTreeMap::new(),
+        places,
         progress: None,
     };
     Ok((snapshot, gone))
@@ -404,6 +407,37 @@ fn choose(
         chosen.splice(at..at, others);
     }
     Ok((chosen, gone))
+}
+
+/// The places of the projects shown that `known` has by an old name, to which GitHub still answers. It
+/// asks only when one of them is not in `known`, and only for the names GitHub did not just tell.
+fn renamed(
+    shown: &[Repo],
+    recent: &[Repo],
+    known: &BTreeMap<String, String>,
+    find: impl Fn(&str) -> Result<Repo, CollectError>,
+) -> BTreeMap<String, String> {
+    let new = shown.iter().map(|repo| &repo.name);
+    let mut new: BTreeSet<&String> = new.filter(|&name| !known.contains_key(name)).collect();
+    let mut places = BTreeMap::new();
+    let is_told = |name: &String| shown.iter().chain(recent).any(|repo| repo.name == *name);
+    for (old, place) in known.iter().filter(|(old, _)| !is_told(old)) {
+        if new.is_empty() {
+            break;
+        }
+        match find(old) {
+            Ok(Repo { name, .. }) if new.remove(&name) => {
+                places.insert(name, place.clone());
+            }
+            Ok(_) | Err(CollectError::ProjectNotFound(_)) => {}
+            Err(_) => {
+                // Nobody loses a game for this. Any of them may be an old one, so they pass for found.
+                places.extend(new.iter().map(|&name| (name.clone(), String::new())));
+                break;
+            }
+        }
+    }
+    places
 }
 
 /// Reads one answer to `OWNED`.
@@ -754,6 +788,35 @@ mod tests {
         let fails = |_: &str| Err(CollectError::GhMissing);
         let error = choose(&list(&[ghost]), &recent, &known(ghost), fails).unwrap_err();
         assert!(matches!(error, CollectError::GhMissing));
+    }
+
+    #[test]
+    fn a_project_with_another_name_brings_its_place() {
+        let shown = ["a/new", "a/known"].map(|name| find(name).unwrap());
+        let recent = [find("a/busy").unwrap()];
+        let place = |name: &str| (name.to_owned(), "tower".to_owned());
+        let known = |old: &str| {
+            let all = [old, "a/busy", "a/known", "paper-guild/ghost"];
+            all.map(place).into_iter().collect::<BTreeMap<_, _>>()
+        };
+        // GitHub answers to the old name with the new one.
+        let redirect = |name: &str| match name {
+            "a/old" => find("a/new"),
+            "a/busy" | "a/known" => panic!("{name} is asked for"),
+            name => find(name),
+        };
+        let found = renamed(&shown, &recent, &known("a/old"), redirect);
+        assert_eq!(found, BTreeMap::from([place("a/new")]));
+        // One that nobody ever saw has none.
+        let found = renamed(&shown, &recent, &known("a/other"), redirect);
+        assert!(found.is_empty());
+        // Without a new one nobody asks.
+        let nobody = |name: &str| panic!("{name} is asked for");
+        assert!(renamed(&shown[1..], &recent, &known("a/old"), nobody).is_empty());
+        // When GitHub does not say, it is not told as new.
+        let silent = |_: &str| Err(CollectError::GhMissing);
+        let found = renamed(&shown, &recent, &known("a/old"), silent);
+        assert_eq!(found, BTreeMap::from([("a/new".to_owned(), String::new())]));
     }
 
     #[test]

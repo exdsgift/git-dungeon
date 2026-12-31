@@ -75,6 +75,8 @@ All notable changes to git-dungeon are recorded here, following
 
 ### Changed
 
+- A project renamed on GitHub keeps its place, where it got another one. GitHub is asked about
+  the old names only when a project comes that no earlier run knew.
 - The box of the active agent is no longer lit: it has the colour of the rank, and the
   cursor tells who is active.
 - A flame `⟁` in a text stands still while the text has the colour of its `zero`.
