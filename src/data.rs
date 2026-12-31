@@ -1,5 +1,6 @@
 //! The snapshot of a profile's data that every drawing starts from.
 
+use crate::news::Seen;
 use crate::progress::{Progress, if_whole};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -34,6 +35,10 @@ pub struct Snapshot {
     /// How far the person has come. Until [`advance`](Self::advance) it is what an earlier run left.
     #[serde(default, deserialize_with = "if_whole")]
     pub progress: Option<Progress>,
+    /// What the last games showed, to know what is new. Until [`compare`](Self::compare) it is what an
+    /// earlier run left.
+    #[serde(default, deserialize_with = "if_whole")]
+    pub seen: Option<Seen>,
 }
 
 /// One day of the contribution calendar.

@@ -143,6 +143,7 @@ pub fn collect(
         merged_week: merged_week(&pulls, today),
         places,
         progress: None,
+        seen: None,
     };
     Ok((snapshot, gone))
 }

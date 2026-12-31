@@ -6,12 +6,12 @@ mod docs;
 mod scratch;
 
 use git_dungeon::{
-    CollectError, Config, GIF_FILE, Library, MOMENT, Picture, Progress, Snapshot, collect, encode,
-    play,
+    CollectError, Config, GIF_FILE, Library, MOMENT, Picture, Snapshot, collect, encode, play, told,
 };
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use std::collections::BTreeMap;
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -164,16 +164,24 @@ fn parse(args: &[OsString]) -> Option<Options> {
 fn run(options: &Options, read: Reader) -> Result<String, Box<dyn Error>> {
     let (library, config) = load(options)?;
     let (mut notes, mut is_new) = (Vec::new(), true);
+    let mut new = BTreeSet::new();
     let mut snapshot = match &options.source {
         Source::Login(login) => {
+            let mut is_known = true;
             let mut places = kept_places(&options.out).unwrap_or_else(|problem| {
                 eprintln!("{problem}; the projects get new places");
+                is_known = false;
                 BTreeMap::new()
             });
             match read(login, &config.projects, &places) {
                 Ok((mut snapshot, gone)) => {
                     // Those of the projects that had another name.
                     places.append(&mut snapshot.places);
+                    // When nobody knows which ones there were, none passes for new.
+                    if is_known {
+                        let names = snapshot.repos.iter().map(|repo| repo.name.clone());
+                        new = names.filter(|name| !places.contains_key(name)).collect();
+                    }
                     // What the configuration names was found, now or before: also an old name that
                     // GitHub redirects, and a project after the last one shown.
                     for name in config.projects.iter().filter(|name| name.contains('/')) {
@@ -200,15 +208,23 @@ fn run(options: &Options, read: Reader) -> Result<String, Box<dyn Error>> {
     }
     config.settle(&library, &mut snapshot);
     if options.source != Source::Example {
-        let kept = kept_progress(&options.out, &snapshot.login);
+        let kept = kept_part(&options.out, &snapshot.login, "progress");
         snapshot.progress = kept.unwrap_or_else(|problem| {
             eprintln!("{problem}; progress is counted again from the last year");
             None
         });
+        // The profile as it was has nothing new.
+        let kept = is_new.then(|| kept_part(&options.out, &snapshot.login, "seen"));
+        snapshot.seen = kept.unwrap_or(Ok(None)).unwrap_or_else(|problem| {
+            eprintln!("{problem}; this game has no news");
+            None
+        });
     }
     snapshot.advance();
+    snapshot.compare(new);
 
     let mut drawn: Vec<Drawn> = Vec::new();
+    let mut games = Vec::new();
     for Picture { file, show } in &config.pictures {
         let game = play(show, options.turn, &config, &library, &snapshot);
         let Some((names, screens)) = game else {
@@ -222,7 +238,9 @@ fn run(options: &Options, read: Reader) -> Result<String, Box<dyn Error>> {
             seconds: (screens.iter().flatten().count() * usize::from(MOMENT)).div_ceil(100),
             gif: encode(&screens)?,
         });
+        games.push(told(show, options.turn, &config, &library, &snapshot));
     }
+    snapshot.remember(&games);
 
     let data = options.out.join(DATA_FILE);
     if options.source == Source::Example && data.exists() {
@@ -373,22 +391,25 @@ fn kept_places(out: &Path) -> Result<BTreeMap<String, String>, String> {
     Ok(read_json::<Kept>(&path)?.places)
 }
 
-/// How far an earlier run found that `login` had come; nothing when there was no such run. It is read
-/// apart from the places, so that damage to one does not cost the other.
-fn kept_progress(out: &Path, login: &str) -> Result<Option<Progress>, String> {
+/// What an earlier run of `login` left under a key of the file; nothing when there was no such run. Each
+/// part is read by itself, so that damage to one does not cost the others.
+fn kept_part<T: DeserializeOwned>(out: &Path, login: &str, key: &str) -> Result<Option<T>, String> {
     #[derive(Deserialize)]
     struct Kept {
         login: String,
-        progress: Option<Progress>,
+        #[serde(flatten)]
+        parts: BTreeMap<String, Value>,
     }
 
     let path = out.join(DATA_FILE);
     if !path.exists() {
         return Ok(None);
     }
-    let kept = read_json::<Kept>(&path)?;
-    let is_theirs = kept.login.eq_ignore_ascii_case(login);
-    Ok(kept.progress.filter(|_| is_theirs))
+    let mut kept = read_json::<Kept>(&path)?;
+    let part = kept.parts.remove(key);
+    let part = part.filter(|_| kept.login.eq_ignore_ascii_case(login));
+    let part = serde_json::from_value(part.unwrap_or_default());
+    part.map_err(|error| format!("{}, {key}: it cannot be used, {error}", path.display()))
 }
 
 /// Reads a snapshot an earlier run wrote, or a part of it.
@@ -418,7 +439,7 @@ fn replace_file(out: &Path, name: &str, contents: &[u8]) -> Result<(), Box<dyn E
 mod tests {
     use super::*;
     use crate::scratch::{scratch, write};
-    use serde_json::{Value, json};
+    use serde_json::json;
     use std::ffi::OsStr;
 
     fn parsed(line: &str) -> Option<Options> {
@@ -758,8 +779,8 @@ mod tests {
         let mut last = left();
         last["progress"]["closed"] = json!("many");
         write(&out, DATA_FILE, last.to_string());
-        let warning = kept_progress(&out, "someone").unwrap_err();
-        assert!(warning.contains("it is no snapshot"), "{warning}");
+        let warning = kept_part::<git_dungeon::Progress>(&out, "someone", "progress").unwrap_err();
+        assert!(warning.contains("progress: it cannot be used"), "{warning}");
         for (line, read) in [
             ("--screen title", no_reader as Reader),
             ("someone --screen title", reader),
@@ -776,6 +797,111 @@ mod tests {
         run(&title, reader).unwrap();
         assert!(!places(&out).contains_key("a/b"));
         assert_eq!(progress(&out)["floor"], 1000);
+        fs::remove_dir_all(&out).unwrap();
+    }
+
+    /// `seen` in the file of an earlier run, as a run writes it.
+    fn seen(out: &Path) -> Value {
+        let text = fs::read_to_string(out.join(DATA_FILE)).unwrap();
+        serde_json::from_str::<Value>(&text).unwrap()["seen"].clone()
+    }
+
+    /// The example a day later, with a star more for its first project.
+    fn later(
+        login: &str,
+        _: &[String],
+        _: &BTreeMap<String, String>,
+    ) -> Result<(Snapshot, Vec<String>), CollectError> {
+        let mut next = example(json!({ "login": login, "collected": "2026-12-31" }));
+        next.repos[0].stars += 1;
+        Ok((next, Vec::new()))
+    }
+
+    #[test]
+    fn what_to_compare_with_moves_on_with_the_day_alone() {
+        let out = scratch("seen");
+        let room = |login: &str| options(&format!("{login} --screen room"), &out);
+        run(&room("someone"), reader).unwrap();
+        let first = seen(&out);
+        assert_eq!(first["before"], Value::Null);
+        let lantern = "octo-hero/lantern";
+        assert_eq!(first["after"]["projects"][lantern]["stars"], 342);
+        assert_eq!(first["after"]["projects"].as_object().unwrap().len(), 1);
+
+        run(&room("someone"), later).unwrap();
+        let second = seen(&out);
+        assert_eq!(second["before"], first["after"]);
+        assert_eq!(second["after"]["projects"][lantern]["stars"], 343);
+        let written = files(&out);
+        for (login, read) in [("someone", later as Reader), ("--turn 0", no_reader)] {
+            run(&room(login), read).unwrap();
+            assert!(files(&out) == written, "{login}");
+        }
+        // Neither the news nor what they compare with are of a game without GitHub.
+        let title = |login: &str| options(&format!("{login} --screen title"), &out);
+        run(&title("someone"), down).unwrap();
+        assert_eq!(seen(&out), second);
+
+        let whole: Value = serde_json::from_slice(&written[OsStr::new(DATA_FILE)]).unwrap();
+        let mut damaged = whole.clone();
+        damaged["seen"]["before"]["level"] = json!("high");
+        damaged["progress"]["floor"] = json!(1000);
+        for (login, floor) in [("someone", 1000), ("--turn 0", 1000), ("another", 40)] {
+            write(&out, DATA_FILE, damaged.to_string());
+            let read = if login == "--turn 0" {
+                no_reader
+            } else {
+                later
+            };
+            run(&title(login), read).unwrap();
+            assert_eq!(seen(&out)["before"], Value::Null, "{login}");
+            assert_eq!(seen(&out)["day"], "2026-12-31", "{login}");
+            assert_eq!(progress(&out)["floor"], floor, "{login}");
+            assert_eq!(json!(places(&out)), whole["places"], "{login}");
+        }
+        fs::remove_dir_all(&out).unwrap();
+    }
+
+    #[test]
+    fn a_project_is_new_when_no_earlier_run_found_it() {
+        let out = scratch("new-project");
+        write(
+            &out,
+            "my.toml",
+            "projects = [\"octo-hero/lantern\", \"auto\"]",
+        );
+        let options = || Options {
+            config: Some(out.join("my.toml")),
+            ..options("someone --screen title", &out)
+        };
+        let new = |places: Value| {
+            let mut last = left();
+            last["places"] = places;
+            write(&out, DATA_FILE, last.to_string());
+            run(&options(), reader).unwrap();
+            seen(&out)["new"].clone()
+        };
+        run(&options(), reader).unwrap();
+        let all = places(&out);
+        assert_eq!(new(json!(all)), json!([]));
+        let mut others = all.clone();
+        others.remove("octo-hero/lantern").unwrap();
+        // Also one that the configuration names.
+        assert_eq!(new(json!(others)), json!(["octo-hero/lantern"]));
+        assert_eq!(new(json!("many")), json!([]));
+
+        // It had another name, and brings its place.
+        let renamed: Reader = |login, _, _| {
+            let places = json!({ "octo-hero/lantern": "ruins" });
+            let snapshot = example(json!({ "login": login, "places": places }));
+            Ok((snapshot, Vec::new()))
+        };
+        let mut last = left();
+        last["places"] = json!(others);
+        write(&out, DATA_FILE, last.to_string());
+        run(&options(), renamed).unwrap();
+        assert_eq!(seen(&out)["new"], json!([]));
+        assert_eq!(places(&out)["octo-hero/lantern"], "ruins");
         fs::remove_dir_all(&out).unwrap();
     }
 

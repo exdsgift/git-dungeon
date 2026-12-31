@@ -1,0 +1,668 @@
+//! What happened since the last game, as plain facts: which of them a game tells, and what the next one
+//! compares with.
+
+use crate::agents::{self, hearts};
+use crate::config::Config;
+use crate::data::{Repo, Snapshot, Usage, day_number};
+use crate::paint;
+use crate::screen::{Library, Of};
+use crate::show::{Slide, slides};
+use crate::story::fight::{Chapter, chapter};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The most that a game tells.
+const MOST: usize = 2;
+/// The streaks that are news.
+const STREAKS: [u32; 4] = [7, 30, 100, 365];
+/// The days a best day is the best of.
+const WEEKS: i64 = 8 * 7;
+
+/// Something that happened. A project is told by its position among those shown, an agent by its id, and
+/// what they are now is in the snapshot.
+#[derive(Clone, Debug, PartialEq)]
+pub enum News {
+    /// Yesterday had more contributions than any other day of the last eight weeks.
+    BestDay,
+    /// Nobody had ever seen this project.
+    Project(usize),
+    /// The streak has reached so many days.
+    Streak(u32),
+    Floor {
+        opens_zone: bool,
+    },
+    /// The person's level was `from`.
+    Level {
+        from: u32,
+    },
+    AgentLevel {
+        agent: String,
+        from: u32,
+    },
+    /// The agent has another heart.
+    Heart(String),
+    /// Issues of this project were closed.
+    Issue(usize),
+    /// This project got stars.
+    Star(usize),
+}
+
+/// What the games of a day compare with, and what those of another day will. Without a number nobody
+/// can say what is new, so a file that lacks one is as good as none.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Seen {
+    /// The day of the reading, as `YYYY-MM-DD`.
+    day: String,
+    /// What was seen before that day, if anybody was looking.
+    before: Option<Marks>,
+    /// What was seen until now, that day too.
+    after: Marks,
+    /// The projects that were new on that day.
+    new: BTreeSet<String>,
+}
+
+/// What some games showed.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+struct Marks {
+    floor: u32,
+    level: u32,
+    streak: u32,
+    /// By id.
+    agents: BTreeMap<String, Agent>,
+    /// Each as it was when a game last showed it, by name.
+    projects: BTreeMap<String, Project>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+struct Agent {
+    level: u32,
+    hearts: u8,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+struct Project {
+    stars: u32,
+    issues: u32,
+}
+
+/// What one game tells.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Told {
+    /// All the projects in it, by position.
+    projects: BTreeSet<usize>,
+    pub(crate) news: Vec<News>,
+}
+
+impl Snapshot {
+    /// Goes on from what the games before this one left in `seen`. What there is to compare with changes
+    /// with the day of the reading alone, so all the games of a day have the same news. `new` are the
+    /// names of the projects nobody had ever seen.
+    pub fn compare(&mut self, new: BTreeSet<String>) {
+        self.seen = Some(match self.seen.take() {
+            Some(mut seen) if seen.day == self.collected => {
+                seen.new.extend(new);
+                seen
+            }
+            earlier => {
+                let before = earlier.map(|seen| seen.after);
+                Seen {
+                    day: self.collected.clone(),
+                    after: before.clone().unwrap_or_default(),
+                    before,
+                    new,
+                }
+            }
+        });
+    }
+
+    /// Notes what `games` showed, which are all those of a run. A star and a closed issue that none of
+    /// them told wait for the next game of their project.
+    pub fn remember(&mut self, games: &[Told]) {
+        let mut waiting = facts(self);
+        waiting.retain(|one| !games.iter().any(|game| game.news.contains(one)));
+        let come = self.come();
+        let Some(Seen { after, .. }) = &mut self.seen else {
+            return;
+        };
+        (after.floor, after.level, after.streak) = (come.floor, come.level, come.streak);
+        let agent = |used: &Usage| {
+            let (level, hearts) = (come.agent(&used.agent), hearts(used.merged));
+            (used.agent.clone(), Agent { level, hearts })
+        };
+        after.agents = self.agents.iter().map(agent).collect();
+        for (at, repo) in self.repos.iter().enumerate() {
+            if !games.iter().any(|game| game.projects.contains(&at)) {
+                continue;
+            }
+            let (stars, issues) = (repo.stars, repo.issues);
+            let seen = after.projects.entry(repo.name.clone());
+            let seen = seen.or_insert(Project { stars, issues });
+            if !waiting.contains(&News::Star(at)) {
+                seen.stars = stars;
+            }
+            if !waiting.contains(&News::Issue(at)) {
+                seen.issues = issues;
+            }
+        }
+    }
+}
+
+/// All there is to tell, what matters most first.
+fn facts(snapshot: &Snapshot) -> Vec<News> {
+    let Some(Seen {
+        before: Some(before),
+        new,
+        ..
+    }) = &snapshot.seen
+    else {
+        return Vec::new();
+    };
+    let come = snapshot.come();
+    let repos = || snapshot.repos.iter().enumerate();
+    // The projects of which this is true of what they are and what they were.
+    let changed = |is_news: fn(&Repo, &Project) -> bool| {
+        let known =
+            repos().filter_map(|(at, repo)| Some((at, repo, before.projects.get(&repo.name)?)));
+        known.filter_map(move |(at, repo, then)| is_news(repo, then).then_some(at))
+    };
+    let agents = || {
+        let known = snapshot.agents.iter();
+        known.filter_map(|used| Some((used, before.agents.get(&used.agent)?)))
+    };
+
+    let mut facts = Vec::new();
+    facts.extend(is_best(snapshot).then_some(News::BestDay));
+    let unseen = repos().filter(|(_, repo)| new.contains(&repo.name));
+    facts.extend(unseen.map(|(at, _)| News::Project(at)));
+    let reached = |days: &u32| before.streak < *days && *days <= come.streak;
+    facts.extend(STREAKS.into_iter().rfind(reached).map(News::Streak));
+    if come.floor > before.floor {
+        let opens_zone = paint::zone(come.floor) != paint::zone(before.floor);
+        facts.push(News::Floor { opens_zone });
+    }
+    if come.level > before.level {
+        facts.push(News::Level { from: before.level });
+    }
+    let risen = agents().filter(|(used, then)| come.agent(&used.agent) > then.level);
+    facts.extend(risen.map(|(used, then)| News::AgentLevel {
+        agent: used.agent.clone(),
+        from: then.level,
+    }));
+    let loved = agents().filter(|(used, then)| hearts(used.merged) > then.hearts);
+    facts.extend(loved.map(|(used, _)| News::Heart(used.agent.clone())));
+    facts.extend(changed(|now, then| now.issues < then.issues).map(News::Issue));
+    facts.extend(changed(|now, then| now.stars > then.stars).map(News::Star));
+    facts
+}
+
+/// Whether the day before the reading is the best of the last eight weeks: as in the fight, it is the
+/// first of those with as many contributions.
+fn is_best(snapshot: &Snapshot) -> bool {
+    let Some(today) = day_number(&snapshot.collected) else {
+        return false;
+    };
+    let (mut yesterday, mut others) = (0, 0);
+    for day in &snapshot.days {
+        match day_number(&day.date).map(|date| today - date) {
+            Some(1) => yesterday = day.count,
+            Some(2..=WEEKS) => others = others.max(day.count),
+            _ => {}
+        }
+    }
+    yesterday > others
+}
+
+/// What the game of a turn tells, among what it has a screen for. `names` are the screens it asks for, as
+/// in [`play`](crate::play).
+pub fn told(
+    names: &[String],
+    turn: u64,
+    config: &Config,
+    library: &Library,
+    snapshot: &Snapshot,
+) -> Told {
+    let slides = slides(names, turn, library, snapshot);
+    let shows = |what: &dyn Fn(&Slide) -> bool| slides.iter().any(what);
+    let is_party = |slide: &Slide| party(slide, library).is_some();
+    let pals = agents::choose(&config.agents, &snapshot.agents);
+    let pals = pals.expect("the configuration names no unknown agent");
+    // By itself the party turns all its pages, and in a game each turn has the next one.
+    let page = |per_page: usize| match pals.chunks(per_page) {
+        _ if slides.len() == 1 => &pals[..],
+        mut pages => pages
+            .nth((turn % pages.len().max(1) as u64) as usize)
+            .unwrap_or(&[]),
+    };
+    let has_agent = |id: &str| {
+        shows(&|slide| {
+            let per_page = party(slide, library);
+            per_page.is_some_and(|per_page| page(per_page).iter().any(|pal| pal.id == id))
+        })
+    };
+    let is_told = |one: &News| match one {
+        // The foe sleeps in a week of rest, also when it is asked for by name.
+        News::BestDay => {
+            let chapter = chapter(&snapshot.days, &snapshot.collected);
+            chapter != Chapter::Rest && shows(&|slide| matches!(slide, Slide::Fight(_)))
+        }
+        News::Project(at) => {
+            shows(&|slide| matches!(slide, Slide::Place { project, .. } if project == at))
+        }
+        // Without agents there is no such screen.
+        News::Streak(_) | News::Level { .. } => !pals.is_empty() && shows(&is_party),
+        News::Floor { .. } => shows(&|slide| room(slide).is_some()),
+        News::AgentLevel { agent, .. } | News::Heart(agent) => has_agent(agent),
+        News::Issue(at) | News::Star(at) => shows(&|slide| room(slide) == Some(*at)),
+    };
+    let project = |slide: &Slide| match slide {
+        Slide::Place { project, .. } => Some(*project),
+        _ => room(slide),
+    };
+    Told {
+        projects: slides.iter().filter_map(project).collect(),
+        news: facts(snapshot)
+            .into_iter()
+            .filter(is_told)
+            .take(MOST)
+            .collect(),
+    }
+}
+
+/// The project whose room a screen is.
+fn room(slide: &Slide) -> Option<usize> {
+    match slide {
+        Slide::Room { project, .. } | Slide::Dug { project, .. } => Some(*project),
+        _ => None,
+    }
+}
+
+/// How many agents a page of a screen has, if it lists them.
+fn party(slide: &Slide, library: &Library) -> Option<usize> {
+    let Slide::List(name) = slide else {
+        return None;
+    };
+    let list = library.lists.get(name)?;
+    (list.of == Of::Agents).then_some(list.per_page)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::civil_date;
+    use News::{AgentLevel, BestDay, Floor, Heart, Issue, Level, Project as New, Star, Streak};
+
+    /// The screens of the default game that a piece of news may be on: of one project, the first at
+    /// turn 0.
+    const GAME: &str = "party project fight";
+
+    /// The day before the example was read, which is a day of its calendar.
+    const EVE: &str = "2026-12-29";
+
+    /// The example in its places, and a streak of 276 days, level 23 and floor 40 on both days.
+    fn example() -> Snapshot {
+        let mut snapshot = Snapshot::example();
+        Config::default().settle(&Library::load(None).unwrap(), &mut snapshot);
+        snapshot.advance();
+        snapshot
+    }
+
+    /// The example on its day, after a game with all the projects on the eve and what `change` does to
+    /// what was seen then.
+    fn after(change: impl Fn(&mut Marks)) -> Snapshot {
+        let mut snapshot = example();
+        let day = std::mem::replace(&mut snapshot.collected, EVE.to_owned());
+        snapshot.compare(BTreeSet::new());
+        let all = game("room room room room room room", 0, &snapshot);
+        snapshot.remember(&[all]);
+        change(&mut snapshot.seen.as_mut().unwrap().after);
+        snapshot.collected = day;
+        snapshot.compare(BTreeSet::new());
+        snapshot
+    }
+
+    fn game(show: &str, turn: u64, snapshot: &Snapshot) -> Told {
+        let show: Vec<String> = show.split(' ').map(str::to_owned).collect();
+        let library = Library::load(None).unwrap();
+        told(&show, turn, &Config::default(), &library, snapshot)
+    }
+
+    fn news(show: &str, turn: u64, snapshot: &Snapshot) -> Vec<News> {
+        game(show, turn, snapshot).news
+    }
+
+    /// The next day, when nothing but `change` happens.
+    fn next(mut snapshot: Snapshot, change: impl Fn(&mut Snapshot)) -> Snapshot {
+        let day = day_number(&snapshot.collected).unwrap();
+        snapshot.collected = civil_date(day + 1);
+        change(&mut snapshot);
+        snapshot.compare(BTreeSet::new());
+        snapshot
+    }
+
+    fn project(marks: &mut Marks, at: usize) -> &mut Project {
+        let name = &Snapshot::example().repos[at].name;
+        marks.projects.get_mut(name).unwrap()
+    }
+
+    #[test]
+    fn each_thing_that_happened_is_a_fact() {
+        let agent = |id: &str| id.to_owned();
+        let level = |from| AgentLevel {
+            agent: agent("codex"),
+            from,
+        };
+        type Change = fn(&mut Marks);
+        let cases: [(Change, News); 11] = [
+            (|marks| marks.floor = 39, Floor { opens_zone: false }),
+            (|marks| marks.floor = 30, Floor { opens_zone: true }),
+            (|marks| marks.level = 21, Level { from: 21 }),
+            (|marks| marks.streak = 99, Streak(100)),
+            // The highest of three.
+            (|marks| marks.streak = 0, Streak(100)),
+            (
+                |marks| marks.agents.get_mut("codex").unwrap().level = 7,
+                level(7),
+            ),
+            (
+                |marks| marks.agents.get_mut("codex").unwrap().hearts = 3,
+                Heart(agent("codex")),
+            ),
+            (|marks| project(marks, 0).stars = 341, Star(0)),
+            (|marks| project(marks, 0).stars = 0, Star(0)),
+            (|marks| project(marks, 0).issues = 6, Issue(0)),
+            (|marks| project(marks, 5).issues = 1, Issue(5)),
+        ];
+        for (change, expected) in cases {
+            assert_eq!(facts(&after(change)), [expected]);
+        }
+        assert_eq!(facts(&after(|_| ())), []);
+        // What was already there is not reached again.
+        assert_eq!(facts(&after(|marks| marks.streak = 100)), []);
+    }
+
+    #[test]
+    fn a_best_day_is_yesterday_above_all_the_others_of_eight_weeks() {
+        let day = |ago| civil_date(day_number("2026-12-30").unwrap() - ago);
+        let with = |counts: &[(i64, u32)]| {
+            let mut snapshot = after(|_| ());
+            snapshot.days.iter_mut().for_each(|day| day.count = 1);
+            for &(ago, count) in counts {
+                let day = day(ago);
+                let found = snapshot.days.iter_mut().find(|one| one.date == day);
+                found.unwrap().count = count;
+            }
+            facts(&snapshot)
+        };
+        assert_eq!(with(&[(1, 2)]), [BestDay]);
+        // Today is not over, and nine weeks ago is long ago.
+        assert_eq!(with(&[(0, 9), (1, 2), (57, 9)]), [BestDay]);
+        assert_eq!(with(&[(1, 2), (56, 9)]), []);
+        // As in the fight, the first of two is the best.
+        assert_eq!(with(&[(1, 2), (2, 2)]), []);
+        assert_eq!(with(&[]), []);
+    }
+
+    #[test]
+    fn the_first_run_has_no_news_and_the_next_one_can() {
+        let mut snapshot = example();
+        let names = snapshot.repos.iter().map(|repo| repo.name.clone());
+        let names: BTreeSet<String> = names.collect();
+        snapshot.days.iter_mut().for_each(|day| day.count = 0);
+        snapshot.days[366].count = 9;
+        // Also a second time in the same day.
+        for _ in 0..2 {
+            snapshot.compare(names.clone());
+            assert_eq!(facts(&snapshot), []);
+            snapshot.remember(&[game(GAME, 0, &snapshot)]);
+        }
+        let changed = next(snapshot, |snapshot| {
+            snapshot.repos[0].stars += 1;
+            // Nobody has seen this one yet, so nobody knows how many it had.
+            snapshot.repos[1].stars += 1;
+        });
+        assert_eq!(facts(&changed), [Star(0)]);
+    }
+
+    #[test]
+    fn a_star_waits_until_its_project_is_in_a_game() {
+        let mut snapshot = after(|marks| project(marks, 1).stars = 50);
+        // The second project is in the second game.
+        for turn in [0, 2, 0] {
+            let told = game(GAME, turn, &snapshot);
+            assert_eq!((facts(&snapshot), &told.news), (vec![Star(1)], &vec![]));
+            snapshot.remember(&[told]);
+            snapshot = next(snapshot, |snapshot| snapshot.repos[1].stars += 1);
+        }
+        let told = game(GAME, 1, &snapshot);
+        assert_eq!(told.news, [Star(1)]);
+        snapshot.remember(&[told]);
+        assert_eq!(facts(&next(snapshot, |_| ())), []);
+    }
+
+    #[test]
+    fn the_games_of_a_day_have_the_same_news() {
+        let mut first = after(|marks| {
+            marks.level = 22;
+            project(marks, 0).stars = 341;
+        });
+        first
+            .seen
+            .as_mut()
+            .unwrap()
+            .new
+            .insert("paper-guild/atlas".to_owned());
+        let expected = [Level { from: 22 }, Star(0)];
+        let told = game(GAME, 0, &first);
+        assert_eq!(told.news, expected);
+        first.remember(&[told]);
+        let text = serde_json::to_string(&first).unwrap();
+
+        // The third game has the new project, which was new only in the first run of the day.
+        for (turn, news) in [
+            (0, &expected[..]),
+            (2, &[New(2), Level { from: 22 }]),
+            (0, &expected),
+        ] {
+            let mut again: Snapshot = serde_json::from_str(&text).unwrap();
+            again.advance();
+            again.compare(BTreeSet::new());
+            let told = game(GAME, turn, &again);
+            assert_eq!(told.news, news, "{turn}");
+            again.remember(&[told]);
+            if turn == 0 {
+                assert_eq!(serde_json::to_string(&again).unwrap(), text);
+            }
+        }
+        assert_eq!(facts(&next(first, |_| ())), []);
+    }
+
+    /// All there can be, with the first project.
+    fn everything() -> Snapshot {
+        let mut snapshot = after(|marks| {
+            (marks.floor, marks.level, marks.streak) = (39, 22, 99);
+            *marks.agents.get_mut("claude").unwrap() = Agent {
+                level: 14,
+                hearts: 4,
+            };
+            *project(marks, 0) = Project {
+                stars: 1,
+                issues: 99,
+            };
+        });
+        let days = snapshot.days.len();
+        snapshot.days[days - 2].count = 999;
+        let name = snapshot.repos[0].name.clone();
+        snapshot.seen.as_mut().unwrap().new.insert(name);
+        snapshot
+    }
+
+    #[test]
+    fn a_game_tells_two_at_most_the_first_in_order() {
+        let mut snapshot = everything();
+        let agent = || "claude".to_owned();
+        let all = [
+            BestDay,
+            New(0),
+            Streak(100),
+            Floor { opens_zone: false },
+            Level { from: 22 },
+            AgentLevel {
+                agent: agent(),
+                from: 14,
+            },
+            Heart(agent()),
+            Issue(0),
+            Star(0),
+        ];
+        assert_eq!(facts(&snapshot), all);
+        let told = game(GAME, 0, &snapshot);
+        assert_eq!(told.news, all[..2]);
+        snapshot.remember(&[told]);
+        // All the others are lost, but for those of the project.
+        let quiet = |snapshot: &mut Snapshot| {
+            snapshot.days.iter_mut().for_each(|day| day.count = 0);
+        };
+        snapshot = next(snapshot, quiet);
+        assert_eq!(facts(&snapshot), [Issue(0), Star(0)]);
+        let told = game(GAME, 0, &snapshot);
+        assert_eq!(told.news, [Issue(0), Star(0)]);
+        snapshot.remember(&[told]);
+        assert_eq!(facts(&next(snapshot, quiet)), []);
+    }
+
+    #[test]
+    fn a_game_tells_only_what_it_has_a_screen_for() {
+        let snapshot = everything();
+        let kinds = |show, turn, snapshot: &Snapshot| {
+            let all = news(show, turn, snapshot).into_iter();
+            all.map(|one| format!("{one:?}")[..4].to_owned())
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        for (show, turn, expected) in [
+            ("title chart spells", 0, ""),
+            ("fight", 0, "Best"),
+            ("place title", 0, "Proj"),
+            ("place title", 1, ""),
+            ("party title", 0, "Stre Leve"),
+            // The page of the agent is another one.
+            ("party title", 1, "Stre Leve"),
+            ("room title", 0, "Floo Issu"),
+            ("room title", 1, "Floo"),
+        ] {
+            assert_eq!(kinds(show, turn, &snapshot), expected, "{show} {turn}");
+        }
+
+        // Nothing but a heart, on the first of three pages.
+        let heart = after(|marks| marks.agents.get_mut("claude").unwrap().hearts = 4);
+        for (show, turn, expected) in [
+            ("party title", 0, "Hear"),
+            ("party title", 1, ""),
+            ("party title", 3, "Hear"),
+            // By itself the party has them all.
+            ("party", 1, "Hear"),
+        ] {
+            assert_eq!(kinds(show, turn, &heart), expected, "{show} {turn}");
+        }
+
+        // Nobody in the party, so there is no such screen.
+        let mut alone = everything();
+        alone.agents.clear();
+        assert_eq!(kinds("party title", 0, &alone), "");
+        // The foe sleeps in a week of rest, whatever its best day was.
+        let mut rest = after(|_| ());
+        rest.days.iter_mut().for_each(|day| day.count = 4);
+        let days = rest.days.len();
+        rest.days[days - 8..]
+            .iter_mut()
+            .for_each(|day| day.count = 0);
+        rest.days[days - 2].count = 5;
+        assert_eq!(facts(&rest), [BestDay]);
+        for show in ["fight", "bug"] {
+            assert_eq!(kinds(show, 0, &rest), "", "{show}");
+        }
+    }
+
+    #[test]
+    fn a_project_in_any_picture_of_a_run_is_seen() {
+        let mut snapshot = after(|marks| {
+            for at in 0..3 {
+                project(marks, at).stars = 1;
+            }
+        });
+        // Each picture compares with the same values, and one has the place without the room.
+        let games = [("room title", 0), ("place title", 1), ("room title", 0)];
+        let games = games.map(|(show, turn)| game(show, turn, &snapshot));
+        let news = games.each_ref().map(|game| game.news.len());
+        assert_eq!(news, [1, 0, 1]);
+        snapshot.remember(&games);
+        assert_eq!(facts(&next(snapshot, |_| ())), [Star(1), Star(2)]);
+    }
+
+    #[test]
+    fn less_is_no_news_and_counts_from_there() {
+        let mut snapshot = after(|marks| {
+            (marks.floor, marks.level, marks.streak) = (99, 99, 400);
+            for agent in marks.agents.values_mut() {
+                (agent.level, agent.hearts) = (99, 5);
+            }
+            *project(marks, 0) = Project {
+                stars: 400,
+                issues: 1,
+            };
+        });
+        assert_eq!(facts(&snapshot), []);
+        snapshot.remember(&[game(GAME, 0, &snapshot)]);
+        let changed = next(snapshot, |snapshot| {
+            snapshot.repos[0].stars += 1;
+            // An agent nobody knew of has no level it comes from.
+            snapshot.agents.push(Usage {
+                agent: "goose".to_owned(),
+                pull_requests: 100,
+                merged: 100,
+            });
+        });
+        assert_eq!(facts(&changed), [Star(0)]);
+    }
+
+    #[test]
+    fn a_number_that_is_missing_or_wrong_costs_the_news_alone() {
+        let mut whole = everything();
+        whole.remember(&[]);
+        let whole = serde_json::to_value(whole).unwrap();
+        for (table, key) in [
+            ("/seen", "day"),
+            ("/seen", "after"),
+            ("/seen/before", "floor"),
+            ("/seen/before", "projects"),
+            ("/seen/before/agents/claude", "hearts"),
+        ] {
+            for wrong in [None, Some(serde_json::json!(-1))] {
+                let mut damaged = whole.clone();
+                let table = damaged.pointer_mut(table).unwrap().as_object_mut().unwrap();
+                match wrong {
+                    Some(wrong) => table.insert(key.to_owned(), wrong),
+                    None => table.remove(key),
+                };
+                let mut read: Snapshot = serde_json::from_value(damaged).unwrap();
+                assert_eq!(read.seen, None, "{key}");
+                assert_eq!(read.level(), 23, "{key}");
+                read.compare(BTreeSet::new());
+                assert_eq!(facts(&read), [], "{key}");
+            }
+        }
+        // Whatever the numbers and the days are.
+        let most = |marks: &mut Marks| {
+            (marks.floor, marks.level, marks.streak) = (u32::MAX, u32::MAX, u32::MAX);
+            project(marks, 0).stars = u32::MAX;
+        };
+        let least = |marks: &mut Marks| (marks.floor, marks.level) = (0, 0);
+        for mut snapshot in [after(most), after(least)] {
+            snapshot.collected = "9999-12-31".to_owned();
+            snapshot.remember(&[game(GAME, u64::MAX, &snapshot)]);
+            snapshot.collected = "lately".to_owned();
+            snapshot.compare(BTreeSet::new());
+            facts(&snapshot);
+        }
+    }
+}

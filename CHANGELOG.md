@@ -77,6 +77,8 @@ All notable changes to git-dungeon are recorded here, following
 
 - A project renamed on GitHub keeps its place, where it got another one. GitHub is asked about
   the old names only when a project comes that no earlier run knew.
+- `dungeon.json` keeps under `seen` what the last games showed, to know what is new in the
+  next one. A file without it is still read.
 - The box of the active agent is no longer lit: it has the colour of the rank, and the
   cursor tells who is active.
 - A flame `⟁` in a text stands still while the text has the colour of its `zero`.
@@ -110,7 +112,8 @@ All notable changes to git-dungeon are recorded here, following
   still an error, as it is probably a typing mistake.
 - In the library, `collect` also takes the places of the projects known, and also returns
   the names of those that are gone. `Snapshot` has `progress`, what an earlier run left,
-  and `advance`, which goes on from it.
+  and `advance`, which goes on from it. It also has `seen`, with `compare` before the games of
+  a run and `remember` after them; `told` says what a game tells of what is new.
 
 ## [0.1.0] - 2026-12-30
 

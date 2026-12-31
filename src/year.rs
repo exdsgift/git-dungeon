@@ -194,6 +194,7 @@ impl Person {
             merged_week: (day - 7..day).map(self.count).sum::<u32>() / 5,
             places: BTreeMap::new(),
             progress: None,
+            seen: None,
         }
     }
 
