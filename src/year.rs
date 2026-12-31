@@ -357,13 +357,15 @@ impl Person {
             }
         }
         println!("{}: {met:?}", self.name);
-        // Each project had 18, and the last one may still wait. Those of the new account came later.
-        let least = if self.name == "new" {
-            1
-        } else {
-            17 * self.projects
+        let count = |kind| met.get(kind).copied().unwrap_or(0);
+        // Each project had 18, and the last one may still wait. Those of the new account came later, and
+        // each of them was new once.
+        let (stars, new) = match self.name {
+            "new" => (1, self.projects),
+            _ => (17 * self.projects, 0),
         };
-        assert!(met.get("Star").copied().unwrap_or(0) >= least);
+        assert!(count("Star") >= stars);
+        assert_eq!(count("Project"), new);
     }
 }
 

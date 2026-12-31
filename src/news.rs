@@ -57,20 +57,20 @@ pub struct Seen {
     before: Option<Marks>,
     /// What was seen until now, that day too.
     after: Marks,
-    /// The projects that were new on that day.
-    new: BTreeSet<String>,
 }
 
-/// What some games showed.
+/// What some games showed. What is still to be told of an agent or of a project stays as it was before.
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
 struct Marks {
     floor: u32,
     level: u32,
     streak: u32,
-    /// By id.
+    /// Those of the last reading, by id.
     agents: BTreeMap<String, Agent>,
     /// Each as it was when a game last showed it, by name.
     projects: BTreeMap<String, Project>,
+    /// Those of the last reading whose place nobody has seen yet, by name.
+    new: BTreeSet<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -98,25 +98,26 @@ impl Snapshot {
     /// with the day of the reading alone, so all the games of a day have the same news. `new` are the
     /// names of the projects nobody had ever seen.
     pub fn compare(&mut self, new: BTreeSet<String>) {
-        self.seen = Some(match self.seen.take() {
-            Some(mut seen) if seen.day == self.collected => {
-                seen.new.extend(new);
-                seen
-            }
+        let mut seen = match self.seen.take() {
+            Some(seen) if seen.day == self.collected => seen,
             earlier => {
                 let before = earlier.map(|seen| seen.after);
                 Seen {
                     day: self.collected.clone(),
                     after: before.clone().unwrap_or_default(),
                     before,
-                    new,
                 }
             }
-        });
+        };
+        for marks in seen.before.iter_mut().chain([&mut seen.after]) {
+            marks.new.extend(new.iter().cloned());
+        }
+        self.seen = Some(seen);
     }
 
-    /// Notes what `games` showed, which are all those of a run. A star and a closed issue that none of
-    /// them told wait for the next game of their project.
+    /// Notes what `games` showed, which are all those of a run. What none of them told of a project or of
+    /// an agent waits for a game that can, as one piece of news however long it takes, and is dropped
+    /// with whom it is about. The rest is lost.
     pub fn remember(&mut self, games: &[Told]) {
         let mut waiting = facts(self);
         waiting.retain(|one| !games.iter().any(|game| game.news.contains(one)));
@@ -126,10 +127,23 @@ impl Snapshot {
         };
         (after.floor, after.level, after.streak) = (come.floor, come.level, come.streak);
         let agent = |used: &Usage| {
-            let (level, hearts) = (come.agent(&used.agent), hearts(used.merged));
-            (used.agent.clone(), Agent { level, hearts })
+            let id = &used.agent;
+            let (level, hearts) = (come.agent(id), hearts(used.merged));
+            let mut seen = after.agents.remove(id).unwrap_or(Agent { level, hearts });
+            let rose = |one: &News| matches!(one, News::AgentLevel { agent, .. } if agent == id);
+            if !waiting.iter().any(rose) {
+                seen.level = level;
+            }
+            if !waiting.contains(&News::Heart(id.clone())) {
+                seen.hearts = hearts;
+            }
+            (id.clone(), seen)
         };
         after.agents = self.agents.iter().map(agent).collect();
+        after.new.retain(|name| {
+            let at = self.repos.iter().position(|repo| repo.name == *name);
+            at.is_some_and(|at| waiting.contains(&News::Project(at)))
+        });
         for (at, repo) in self.repos.iter().enumerate() {
             if !games.iter().any(|game| game.projects.contains(&at)) {
                 continue;
@@ -151,7 +165,6 @@ impl Snapshot {
 fn facts(snapshot: &Snapshot) -> Vec<News> {
     let Some(Seen {
         before: Some(before),
-        new,
         ..
     }) = &snapshot.seen
     else {
@@ -172,7 +185,7 @@ fn facts(snapshot: &Snapshot) -> Vec<News> {
 
     let mut facts = Vec::new();
     facts.extend(is_best(snapshot).then_some(News::BestDay));
-    let unseen = repos().filter(|(_, repo)| new.contains(&repo.name));
+    let unseen = repos().filter(|(_, repo)| before.new.contains(&repo.name));
     facts.extend(unseen.map(|(at, _)| News::Project(at)));
     let reached = |days: &u32| before.streak < *days && *days <= come.streak;
     facts.extend(STREAKS.into_iter().rfind(reached).map(News::Streak));
@@ -445,12 +458,7 @@ mod tests {
             marks.level = 22;
             project(marks, 0).stars = 341;
         });
-        first
-            .seen
-            .as_mut()
-            .unwrap()
-            .new
-            .insert("paper-guild/atlas".to_owned());
+        first.compare(BTreeSet::from(["paper-guild/atlas".to_owned()]));
         let expected = [Level { from: 22 }, Star(0)];
         let told = game(GAME, 0, &first);
         assert_eq!(told.news, expected);
@@ -473,7 +481,8 @@ mod tests {
                 assert_eq!(serde_json::to_string(&again).unwrap(), text);
             }
         }
-        assert_eq!(facts(&next(first, |_| ())), []);
+        // Its place was not in the first one.
+        assert_eq!(facts(&next(first, |_| ())), [New(2)]);
     }
 
     /// All there can be, with the first project.
@@ -492,7 +501,7 @@ mod tests {
         let days = snapshot.days.len();
         snapshot.days[days - 2].count = 999;
         let name = snapshot.repos[0].name.clone();
-        snapshot.seen.as_mut().unwrap().new.insert(name);
+        snapshot.compare(BTreeSet::from([name]));
         snapshot
     }
 
@@ -518,16 +527,19 @@ mod tests {
         let told = game(GAME, 0, &snapshot);
         assert_eq!(told.news, all[..2]);
         snapshot.remember(&[told]);
-        // All the others are lost, but for those of the project.
+        // The others are lost, but for those of an agent and of a project.
         let quiet = |snapshot: &mut Snapshot| {
             snapshot.days.iter_mut().for_each(|day| day.count = 0);
         };
         snapshot = next(snapshot, quiet);
-        assert_eq!(facts(&snapshot), [Issue(0), Star(0)]);
-        let told = game(GAME, 0, &snapshot);
-        assert_eq!(told.news, [Issue(0), Star(0)]);
-        snapshot.remember(&[told]);
-        assert_eq!(facts(&next(snapshot, quiet)), []);
+        assert_eq!(facts(&snapshot), all[5..]);
+        for two in [&all[5..7], &all[7..]] {
+            let told = game(GAME, 0, &snapshot);
+            assert_eq!(told.news, two);
+            snapshot.remember(&[told]);
+            snapshot = next(snapshot, quiet);
+        }
+        assert_eq!(facts(&snapshot), []);
     }
 
     #[test]
@@ -600,6 +612,82 @@ mod tests {
     }
 
     #[test]
+    fn an_agent_waits_for_its_page_and_tells_the_whole_rise_once() {
+        let mut snapshot = after(|marks| {
+            *marks.agents.get_mut("cursor").unwrap() = Agent {
+                level: 2,
+                hearts: 1,
+            };
+        });
+        let cursor = || "cursor".to_owned();
+        let rise = |level| {
+            let agent = cursor();
+            [AgentLevel { agent, from: level }, Heart(cursor())]
+        };
+        // It is on the second page of three, and rises again while the others are shown.
+        for (turn, pull_requests) in [(0, 25), (2, 36)] {
+            let told = game(GAME, turn, &snapshot);
+            assert_eq!((facts(&snapshot), &told.news), (rise(2).into(), &vec![]));
+            snapshot.remember(&[told]);
+            snapshot = next(snapshot, |snapshot| {
+                snapshot.agents[3].pull_requests = pull_requests;
+                snapshot.agents[3].merged = pull_requests;
+                snapshot.advance();
+            });
+        }
+        let told = game(GAME, 1, &snapshot);
+        assert_eq!(told.news, rise(2));
+        snapshot.remember(&[told]);
+        assert_eq!(facts(&next(snapshot, |_| ())), []);
+    }
+
+    #[test]
+    fn a_new_project_waits_for_its_place_unless_it_goes() {
+        let atlas = "paper-guild/atlas".to_owned();
+        let mut snapshot = after(|_| ());
+        snapshot.compare(BTreeSet::from([atlas]));
+        // Its room is not its place.
+        for (show, turn) in [(GAME, 0), ("room title", 2), (GAME, 1)] {
+            let told = game(show, turn, &snapshot);
+            assert_eq!((facts(&snapshot), &told.news), (vec![New(2)], &vec![]));
+            snapshot.remember(&[told]);
+            snapshot = next(snapshot, |_| ());
+        }
+        let mut gone = snapshot.clone();
+        let repo = gone.repos.remove(2);
+        gone.remember(&[]);
+        let back = next(gone, |gone| gone.repos.insert(2, repo.clone()));
+        assert_eq!(facts(&back), []);
+        let told = game(GAME, 2, &snapshot);
+        assert_eq!(told.news, [New(2)]);
+        snapshot.remember(&[told]);
+        assert_eq!(facts(&next(snapshot, |_| ())), []);
+    }
+
+    #[test]
+    fn what_waits_for_a_screen_that_never_comes_does_not_pile_up() {
+        let mut snapshot = after(|_| ());
+        for day in 0..100 {
+            // Every day another project and another agent, and all the agents rise.
+            let new = format!("a/{day}");
+            snapshot = next(snapshot, |snapshot| {
+                snapshot.repos[5].name.clone_from(&new);
+                snapshot.agents[8].agent = format!("agent-{day}");
+                for used in &mut snapshot.agents {
+                    used.pull_requests += 50;
+                    used.merged += 50;
+                }
+                snapshot.advance();
+            });
+            snapshot.compare(BTreeSet::from([new]));
+            snapshot.remember(&[game("chart", day, &snapshot)]);
+        }
+        let marks = &snapshot.seen.as_ref().unwrap().after;
+        assert_eq!((marks.agents.len(), marks.projects.len()), (9, 6));
+        assert_eq!(marks.new, BTreeSet::from(["a/99".to_owned()]));
+    }
+
+    #[test]
     fn less_is_no_news_and_counts_from_there() {
         let mut snapshot = after(|marks| {
             (marks.floor, marks.level, marks.streak) = (99, 99, 400);
@@ -635,6 +723,7 @@ mod tests {
             ("/seen", "after"),
             ("/seen/before", "floor"),
             ("/seen/before", "projects"),
+            ("/seen/before", "new"),
             ("/seen/before/agents/claude", "hearts"),
         ] {
             for wrong in [None, Some(serde_json::json!(-1))] {

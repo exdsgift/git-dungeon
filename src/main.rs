@@ -874,15 +874,21 @@ mod tests {
             config: Some(out.join("my.toml")),
             ..options("someone --screen title", &out)
         };
-        let new = |places: Value| {
-            let mut last = left();
-            last["places"] = places;
-            write(&out, DATA_FILE, last.to_string());
-            run(&options(), reader).unwrap();
-            seen(&out)["new"].clone()
-        };
         run(&options(), reader).unwrap();
         let all = places(&out);
+        // As if that were the run of the day before.
+        let first = fs::read_to_string(out.join(DATA_FILE)).unwrap();
+        let last = |places: Value| {
+            let mut last: Value = serde_json::from_str(&first).unwrap();
+            last["seen"]["day"] = json!("2026-12-29");
+            last["places"] = places;
+            write(&out, DATA_FILE, last.to_string());
+        };
+        let new = |places: Value| {
+            last(places);
+            run(&options(), reader).unwrap();
+            seen(&out)["before"]["new"].clone()
+        };
         assert_eq!(new(json!(all)), json!([]));
         let mut others = all.clone();
         others.remove("octo-hero/lantern").unwrap();
@@ -896,11 +902,9 @@ mod tests {
             let snapshot = example(json!({ "login": login, "places": places }));
             Ok((snapshot, Vec::new()))
         };
-        let mut last = left();
-        last["places"] = json!(others);
-        write(&out, DATA_FILE, last.to_string());
+        last(json!(others));
         run(&options(), renamed).unwrap();
-        assert_eq!(seen(&out)["new"], json!([]));
+        assert_eq!(seen(&out)["before"]["new"], json!([]));
         assert_eq!(places(&out)["octo-hero/lantern"], "ruins");
         fs::remove_dir_all(&out).unwrap();
     }

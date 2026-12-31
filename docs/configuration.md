@@ -160,9 +160,9 @@ The numbers are kept under `progress` in `dungeon.json`, on the `dungeon` branch
 from the last year, and may be lower, if you delete the branch, rename your account, play once with an older
 version of git-dungeon that does not know them, or if they are damaged.
 
-Beside them, under `seen`, is what the last games showed: your numbers and the levels and hearts of the agents on
-the day before, and the stars and open issues of each project when it was last in a game. It is there to tell what
-is new, and without it, or after the same events as above, nothing is new until the next day.
+Beside them, under `seen`, is what the last games showed: your numbers on the day before, the levels and hearts of
+the agents, the stars and open issues of each project, and the projects whose place nobody has seen yet. It is
+there to tell what is new, and without it, or after the same events as above, nothing is new until the next day.
 
 ## In the workflow
 
