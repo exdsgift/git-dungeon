@@ -80,7 +80,7 @@ fn rain(grid: &mut Grid, seed: i64, taken: &Cells, t: usize) {
     }
     let t = t as i32;
     // Each one is a ring for a while, then lands elsewhere.
-    for nth in 0..8 {
+    for nth in 0..10 {
         let (beat, turn) = ((t + nth * 5) % 24, (t + nth * 5) / 24 % 4);
         let at = start(seed, 64 + nth * 8 + turn);
         match beat {
@@ -91,7 +91,7 @@ fn rain(grid: &mut Grid, seed: i64, taken: &Cells, t: usize) {
     }
     // Every moment would be a heavier picture, not a wetter one.
     let t = t / 3;
-    for nth in 0..9 {
+    for nth in 0..12 {
         let (x, y) = start(seed, nth);
         let ink = if nth % 3 == 0 { Ink::ICE } else { Ink::BLUE };
         fall(grid, taken, (x - t, y + t * 2), '/', ink);

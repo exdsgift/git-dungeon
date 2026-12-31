@@ -50,8 +50,14 @@ pub fn alone(room: &Room, visit: &Visit, mut scene: Scene) -> Scene {
         paint::dark(&mut scene.frames[t], room.place.seed, share);
     }
     // Whoever turns animations off sees the first picture only: not the dark, but the open chest.
-    scene.frames.rotate_left(visit.stop * 2 + OPENS);
+    let bites = if is_mimic(room) { encounter::BITES } else { 0 };
+    scene.frames.rotate_left(visit.stop * 2 + OPENS + bites);
     scene
+}
+
+fn is_mimic(room: &Room) -> bool {
+    let meeting = room.meeting.as_ref();
+    meeting.is_some_and(|meeting| meeting.encounter == Encounter::Mimic)
 }
 
 fn moment(room: &Room, visit: &Visit, scope: &Scope, pals: &[Pal], hero: &Hero, t: usize) -> Grid {
@@ -92,8 +98,7 @@ fn moment(room: &Room, visit: &Visit, scope: &Scope, pals: &[Pal], hero: &Hero, 
     super::land(&mut grid, place, &shaded, zone.soil, t);
 
     let is_open = t >= stops + OPENS;
-    let is_mimic = meeting.is_some_and(|meeting| meeting.encounter == Encounter::Mimic);
-    let bites = is_mimic && is_open && t < stops + OPENS + encounter::BITES;
+    let bites = is_mimic(room) && is_open && t < stops + OPENS + encounter::BITES;
     if bites {
         // An eye above, and jaws that open and close.
         let jaws = if t / 2 % 2 == 0 { '⋒' } else { '⊔' };
@@ -251,7 +256,8 @@ mod tests {
     fn a_loop_begins_at_the_open_chest() {
         let snapshot = Snapshot::example();
         let stars = [Ink::GOLD, Ink::CREAM].map(|ink| cell('★', ink, Ink::BLACK));
-        for (name, room) in rooms() {
+        let mimic = dig::room_with(Encounter::Mimic, 0, 0).unwrap();
+        for (name, room) in rooms().into_iter().chain([("mimic".to_owned(), mimic)]) {
             for count in [0, 3] {
                 let repo = repo("atlas", count, 0);
                 let visit = visit(&room, count);

@@ -28,10 +28,13 @@ pub enum Slide {
         project: usize,
         place: String,
         weather: Weather,
+        /// Whether it was asked for by the name of a file, and then is plain, for whoever looks at that file.
+        is_named: bool,
     },
     Room {
         project: usize,
         room: String,
+        is_named: bool,
     },
     /// A room made for this project in this game, which no file has; or that of a file, with something the
     /// party meets in it.
@@ -57,17 +60,22 @@ pub fn slides(names: &[String], turn: u64, library: &Library, snapshot: &Snapsho
     let repos = &snapshot.repos;
     let places = repos.iter().map(|repo| place_of(repo, library, snapshot));
     let places: Vec<&str> = places.collect();
-    let place = |project: usize, place: &str| {
+    let place = |project: usize, place: &str, is_named: bool| {
         let (place, weather) = (place.to_owned(), Weather::Clear);
         Slide::Place {
             project,
             place,
             weather,
+            is_named,
         }
     };
     let room = |project: usize, place: &str| {
         let room = room_of(place, &repos[project], library).to_owned();
-        Slide::Room { project, room }
+        Slide::Room {
+            project,
+            room,
+            is_named: true,
+        }
     };
     let next_room = |project, place| next_room(project, place, turn, library, snapshot);
     // A place named by hand is that of the project it belongs to, or else of the first.
@@ -110,12 +118,12 @@ pub fn slides(names: &[String], turn: u64, library: &Library, snapshot: &Snapsho
             Asked::Foe(foe) => slides.push(Slide::Fight(foe.to_owned())),
             Asked::NextProject => {
                 if let Some((at, own)) = next.next() {
-                    slides.extend([place(at, own), next_room(at, own)]);
+                    slides.extend([place(at, own, false), next_room(at, own)]);
                 }
             }
-            Asked::NextPlace => slides.extend(next.next().map(|(at, own)| place(at, own))),
+            Asked::NextPlace => slides.extend(next.next().map(|(at, own)| place(at, own, false))),
             Asked::NextRoom => slides.extend(next.next().map(|(at, own)| next_room(at, own))),
-            Asked::Place(one) => slides.extend(owner(one).map(|at| place(at, one))),
+            Asked::Place(one) => slides.extend(owner(one).map(|at| place(at, one, true))),
             Asked::Room(one) => slides.extend(owner(one).map(|at| room(at, one))),
             Asked::List(name) => slides.push(Slide::List(name.to_owned())),
         }
@@ -172,7 +180,11 @@ fn next_room(
     let repo = &snapshot.repos[project];
     let file = |room: &str| {
         let room = room.to_owned();
-        Slide::Room { project, room }
+        Slide::Room {
+            project,
+            room,
+            is_named: false,
+        }
     };
     if library.own_rooms.contains(place) {
         return file(place);
@@ -204,18 +216,8 @@ fn next_room(
 }
 
 /// Adds to the screens of a game what comes by chance: one weather over all the places, and an encounter in one
-/// of the rooms, in the first that has space for it. What `names` ask for by the name of its file stays plain.
-fn surprise(
-    slides: &mut [Slide],
-    names: &[String],
-    turn: u64,
-    library: &Library,
-    snapshot: &Snapshot,
-) {
-    let asked = names
-        .iter()
-        .filter_map(|name| names::find(name, library).ok());
-    let asked: Vec<Asked> = asked.collect();
+/// of the rooms, in the first that has space for it. What was asked for by its name stays plain.
+fn surprise(slides: &mut [Slide], turn: u64, library: &Library, snapshot: &Snapshot) {
     let person = hash(&snapshot.login);
     let day = &snapshot.collected;
     let game = |what: &str| hash(&format!("{} {day} {turn} {what}", snapshot.login));
@@ -224,15 +226,19 @@ fn surprise(
     let mut rooms = Vec::new();
     for (nth, slide) in slides.iter_mut().enumerate() {
         match slide {
-            Slide::Place { place, weather, .. } if !asked.contains(&Asked::Place(place)) => {
-                *weather = sky;
+            Slide::Place {
+                weather,
+                is_named: false,
+                ..
+            } => *weather = sky,
+            Slide::Room {
+                is_named: false, ..
             }
-            Slide::Room { room, .. } if !asked.contains(&Asked::Room(room)) => rooms.push(nth),
-            Slide::Dug { .. } => rooms.push(nth),
+            | Slide::Dug { .. } => rooms.push(nth),
             _ => {}
         }
     }
-    let seed = game("encounter");
+    let (seed, spot) = (game("encounter"), game("spot"));
     // Not always the first of them.
     if noise(seed, 9) < 0.5 {
         rooms.reverse();
@@ -241,11 +247,11 @@ fn surprise(
         for &nth in &rooms {
             let met = match &slides[nth] {
                 Slide::Dug { project, room, .. } => {
-                    let met = dig::room_with(encounter, room.place.seed);
+                    let met = dig::room_with(encounter, room.place.seed, spot);
                     met.map(|room| (*project, room, None))
                 }
-                Slide::Room { project, room } => {
-                    let met = meet(&library.rooms[room], encounter, seed, false);
+                Slide::Room { project, room, .. } => {
+                    let met = meet(&library.rooms[room], encounter, spot, None);
                     met.map(|met| (*project, met, Some(room.clone())))
                 }
                 _ => None,
@@ -292,7 +298,7 @@ pub fn play(
 ) -> Option<(Vec<String>, Vec<Vec<Grid>>)> {
     let mut slides = slides(names, turn, library, snapshot);
     if !config.is_plain {
-        surprise(&mut slides, names, turn, library, snapshot);
+        surprise(&mut slides, turn, library, snapshot);
     }
     run(slides, turn, config, library, snapshot)
 }
@@ -359,7 +365,7 @@ fn part(slide: &Slide, scene: Scene, turn: u64, library: &Library) -> Vec<Grid> 
 /// The room of a screen that shows one, and the position of its project.
 fn room_in<'a>(slide: &'a Slide, library: &'a Library) -> Option<(&'a Room, usize)> {
     match slide {
-        Slide::Room { project, room } => Some((library.rooms.get(room)?, *project)),
+        Slide::Room { project, room, .. } => Some((library.rooms.get(room)?, *project)),
         Slide::Dug { project, room, .. } => Some((room, *project)),
         _ => None,
     }
@@ -412,6 +418,7 @@ fn draw(
             project,
             place,
             weather,
+            ..
         } => {
             let place = library.places.get(place)?;
             place::draw(place, *weather, &about(*project)?, &pals, hero)
@@ -504,12 +511,25 @@ mod tests {
             project,
             place,
             weather,
+            is_named: false,
         }
     }
 
     fn room(project: usize, room: &str) -> Slide {
         let room = room.to_owned();
-        Slide::Room { project, room }
+        Slide::Room {
+            project,
+            room,
+            is_named: false,
+        }
+    }
+
+    /// The same, asked for by its name.
+    fn named(mut slide: Slide) -> Slide {
+        if let Slide::Place { is_named, .. } | Slide::Room { is_named, .. } = &mut slide {
+            *is_named = true;
+        }
+        slide
     }
 
     fn names(slides: &[Slide]) -> Vec<String> {
@@ -592,7 +612,7 @@ mod tests {
         // One named by hand does not take a turn.
         let show = owned(&["places/tower", "place"]);
         let shown = slides(&show, 1, &library, &snapshot);
-        assert_eq!(shown, [place(5, "tower"), place(1, "cells")]);
+        assert_eq!(shown, [named(place(5, "tower")), place(1, "cells")]);
     }
 
     #[test]
@@ -944,24 +964,30 @@ mod tests {
         };
         assert_eq!(
             one("places/tower", &library, &snapshot),
-            [place(5, "tower")]
+            [named(place(5, "tower"))]
         );
         assert_eq!(
             one("rooms/garden", &library, &snapshot),
-            [room(2, "garden")]
+            [named(room(2, "garden"))]
         );
         // The first of the projects that have it.
         let name = snapshot.repos[3].name.clone();
         snapshot.places.insert(name, "tower".to_owned());
         assert_eq!(
             one("places/tower", &library, &snapshot),
-            [place(3, "tower")]
+            [named(place(3, "tower"))]
         );
         // Nobody has it: the first project lends itself.
-        assert_eq!(one("places/hold", &library, &snapshot), [place(0, "hold")]);
+        assert_eq!(
+            one("places/hold", &library, &snapshot),
+            [named(place(0, "hold"))]
+        );
         let crypt = library.rooms["hold"].clone();
         library.rooms.insert("crypt".to_owned(), crypt);
-        assert_eq!(one("rooms/crypt", &library, &snapshot), [room(0, "crypt")]);
+        assert_eq!(
+            one("rooms/crypt", &library, &snapshot),
+            [named(room(0, "crypt"))]
+        );
         snapshot.repos.clear();
         assert_eq!(one("places/tower", &library, &snapshot), []);
     }
@@ -974,9 +1000,9 @@ mod tests {
         let snapshot = example(&library);
         let bug = Slide::Fight("bug".to_owned());
         for (short, full, slide) in [
-            ("tower", "places/tower", place(5, "tower")),
-            ("rooms/tower", "rooms/tower", room(5, "tower")),
-            ("crypt", "rooms/crypt", room(0, "crypt")),
+            ("tower", "places/tower", named(place(5, "tower"))),
+            ("rooms/tower", "rooms/tower", named(room(5, "tower"))),
+            ("crypt", "rooms/crypt", named(room(0, "crypt"))),
             ("bug", "foes/bug", bug),
             ("title", "title", title()),
             ("chart", "chart", Slide::Chart),
@@ -1017,8 +1043,9 @@ mod tests {
         let another = library.rooms["hold"].clone();
         library.rooms.insert("a-crypt".to_owned(), another.clone());
         assert_eq!(borrowed(&library, &snapshot), rooms);
-        let named = slides(&owned(&["rooms/harbour"]), 0, &library, &snapshot);
-        assert_eq!(named, [room(0, &rooms[&snapshot.repos[0].name])]);
+        let shown = slides(&owned(&["rooms/harbour"]), 0, &library, &snapshot);
+        let lent = room(0, &rooms[&snapshot.repos[0].name]);
+        assert_eq!(shown, [named(lent)]);
         // Until the place has a room of its own.
         library.rooms.insert("harbour".to_owned(), another);
         let mut all = borrowed(&library, &snapshot).into_values();
@@ -1082,7 +1109,7 @@ mod tests {
     fn game(show: &[&str], turn: u64, library: &Library, snapshot: &Snapshot) -> Vec<Slide> {
         let show = owned(show);
         let mut slides = slides(&show, turn, library, snapshot);
-        surprise(&mut slides, &show, turn, library, snapshot);
+        surprise(&mut slides, turn, library, snapshot);
         slides
     }
 
@@ -1142,7 +1169,9 @@ mod tests {
 
     #[test]
     fn what_is_asked_for_by_its_name_is_plain() {
-        let library = library();
+        let mut library = library();
+        let harbour = library.places["hold"].clone();
+        library.places.insert("harbour".to_owned(), harbour);
         let snapshot = example(&library);
         let named = ["places/tower", "rooms/hold", "arena"];
         let (mut skies, mut meetings) = (0, 0);
@@ -1150,6 +1179,25 @@ mod tests {
             assert_eq!(
                 game(&named, turn, &library, &snapshot),
                 slides(&owned(&named), turn, &library, &snapshot)
+            );
+            // The room that a place without its own borrows, too, whichever other screens there are.
+            let show = ["rooms/harbour", "project", "places/tower", "project"];
+            let shown = game(&show, turn, &library, &snapshot);
+            assert_eq!(
+                shown[0],
+                slides(&owned(&show), turn, &library, &snapshot)[0]
+            );
+            let seen = shown.iter().filter_map(|slide| match slide {
+                Slide::Place {
+                    weather, is_named, ..
+                } => Some((*is_named, *weather)),
+                _ => None,
+            });
+            let seen: BTreeSet<_> = seen.collect();
+            // One for the projects, also for that of the tower, and none for what is named.
+            assert!(
+                seen.len() == 2 && seen.contains(&(true, Weather::Clear)),
+                "{seen:?}"
             );
             // As are all the screens that are shown alone, to look at them.
             let bare = |name: &str| {
@@ -1451,6 +1499,7 @@ mod tests {
                     project: 0,
                     place: name.clone(),
                     weather,
+                    is_named: false,
                 };
                 weigh(&format!("places/{name}, {weather:?}"), &place);
             }
@@ -1461,7 +1510,7 @@ mod tests {
 
         /// A room with an encounter.
         fn meeting(encounter: Encounter) -> Slide {
-            let room = (0..).find_map(|seed| dig::room_with(encounter, seed));
+            let room = (0..).find_map(|seed| dig::room_with(encounter, seed, seed));
             Slide::Dug {
                 project: 0,
                 room: Box::new(room.unwrap()),
@@ -1503,13 +1552,12 @@ mod tests {
                     .position(|slide| matches!(slide, Slide::Dug { .. }));
                 slides[room.unwrap()] = meeting(Encounter::Secret);
                 let played = || run(slides.clone(), 1, &config, &library, &snapshot).unwrap();
-                // Not GAME: what is still to come needs some of it.
                 weigh_game_of(
                     &format!("the usual game, {sky:?}"),
                     1,
                     &snapshot,
                     &played,
-                    4_700_000,
+                    GAME,
                 );
             }
         }

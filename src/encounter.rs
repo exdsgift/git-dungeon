@@ -56,22 +56,20 @@ impl Encounter {
 
 /// What the party may meet in the game of a turn, what it should be first and then instead of it where that has
 /// no space; nothing in half of the games. `person` and `game` are the seeds of who looks and of this one
-/// game. Half of the encounters are for every second game, the others for those between: none comes twice running.
+/// game. Each turn out of three has two encounters of its own, so none comes twice running. Out of two it would
+/// not do: the weather goes by that, and some would never come together.
 pub fn encounters(person: i64, game: i64, turn: u64) -> Vec<Encounter> {
     use Encounter::{Animal, Fountain, Merchant, Mimic, Secret, Trap};
     if noise(game, 0) < 0.5 {
         return Vec::new();
     }
-    let is_even = (turn % 2 == 0) == (person % 2 == 0);
-    let mut left = if is_even {
-        vec![Merchant, Secret, Animal]
-    } else {
-        vec![Fountain, Trap, Mimic]
-    };
-    let nth = |chance: u32, of: usize| (noise(game, chance) * of as f64) as usize;
-    let first = left.remove(nth(1, 3));
-    let second = left.remove(nth(2, 2));
-    vec![first, second, left[0]]
+    // The second of each finds space in most rooms, also in those of a file.
+    let two = [[Merchant, Secret], [Fountain, Mimic], [Trap, Animal]];
+    let mut two = two[((turn % 3) as i64 + person % 3) as usize % 3];
+    if noise(game, 1) < 0.5 {
+        two.reverse();
+    }
+    two.to_vec()
 }
 
 /// An encounter in its place in a room.
@@ -91,9 +89,10 @@ pub struct Meeting {
     pub opened: Option<Map>,
 }
 
-/// Puts an encounter in a room where it fits, the same for the same `seed`. If it `clears`, what stands
-/// around it is taken away, so that one sees it well; else it goes where nothing is. None if no place does.
-pub fn meet(room: &Room, encounter: Encounter, seed: i64, clears: bool) -> Option<Room> {
+/// Puts an encounter in a room where it fits, the same for the same `seed`. With a number of `skulls`, the room has
+/// so many, wherever there is space for them, and the things around it are taken away, so that one sees it well.
+/// Without, it goes where nothing is and changes nothing. None if no place does.
+pub fn meet(room: &Room, encounter: Encounter, seed: i64, skulls: Option<usize>) -> Option<Room> {
     // Most rooms have no space for the words, which is soon known.
     words(room, None, encounter)?;
     let visit = visit(room, 0);
@@ -106,13 +105,20 @@ pub fn meet(room: &Room, encounter: Encounter, seed: i64, clears: bool) -> Optio
     });
     spots.into_iter().find_map(|(_, (_, cells, step))| {
         let mut met = room.clone();
-        if clears && encounter != Encounter::Mimic {
+        if let Some(skulls) = skulls {
             clear(&mut met.place.map, &cells);
+            settle(&mut met, &cells, skulls)?;
         }
         // A mimic is the chest, and a secret is behind a wall: anything else is apart from the chest and the skulls.
         let is_apart = !matches!(encounter, Encounter::Mimic | Encounter::Secret);
         let is_by_the_chest = cells.iter().flat_map(around).any(|cell| cell == room.chest);
         if is_apart && (is_by_the_chest || !skulls_by(&met.place.map, &cells).is_empty()) {
+            return None;
+        }
+        // A fountain by a pond is lost in it.
+        let mut beside = cells.iter().flat_map(around);
+        let is_wet = beside.any(|(x, y)| room.place.map.at(x, y) == Letter::Water);
+        if encounter == Encounter::Fountain && is_wet {
             return None;
         }
         let opened = (encounter == Encounter::Secret).then(|| open(&met.place.map, &cells));
@@ -168,7 +174,7 @@ fn spots(room: &Room, visit: &Visit, encounter: Encounter) -> Vec<(i32, Vec<Cell
                 let four = way.get(step - 1..step + 3)?;
                 let y = four[0].1;
                 // Who follows does not stop over the spikes, and nobody comes back on them.
-                let is_clear = step > stop || step + 5 <= stop;
+                let is_clear = step > stop || step + 6 <= stop;
                 let columns = [four[1].0, four[2].0];
                 let is_trodden = columns.iter().any(|&x| way.contains(&(x, y + 1)));
                 (is_clear && !is_trodden && four.iter().all(|cell| cell.1 == y))
@@ -236,14 +242,13 @@ pub fn fits(room: &Room) -> Result<(), String> {
         }
     }
     let Some(opened) = &meeting.opened else {
-        let is_bare = |&(x, y): &Cell| {
-            let letter = map.at(x, y);
-            [Letter::Ground, Letter::Floor, Letter::Path].contains(&letter)
-        };
+        let is_bare = |&cell: &Cell| is_bare(map, cell);
         // The spikes come out below the feet of whoever jumps.
         let is_trap = meeting.encounter == Encounter::Trap;
         let spikes = meeting.cells.iter().filter(|_| is_trap);
-        if let Some((x, y)) = spikes.map(|(x, y)| (*x, y + 2)).find(|cell| !is_bare(cell)) {
+        let mut spikes = spikes.map(|(x, y)| (*x, y + 2));
+        let covered = covered(room);
+        if let Some((x, y)) = spikes.find(|cell| !is_bare(cell) || covered.contains(cell)) {
             return Err(format!("no ground for the spikes at {x}, {y}"));
         }
         let taken = taken(room, meeting.encounter);
@@ -304,21 +309,69 @@ fn around(&(x, y): &Cell) -> impl Iterator<Item = Cell> + use<> {
     (x - 1..=x + 1).flat_map(move |x| (y - 1..=y + 1).map(move |y| (x, y)))
 }
 
-fn is_open(map: &Map, (x, y): Cell) -> bool {
-    let is_thing = matches!(map.at(x, y), Letter::Thing(_));
-    is_thing || [Letter::Ground, Letter::Floor, Letter::Path].contains(&map.at(x, y))
+/// Whether one can walk there, and nothing stands on it.
+fn is_bare(map: &Map, (x, y): Cell) -> bool {
+    [Letter::Ground, Letter::Floor, Letter::Path].contains(&map.at(x, y))
 }
 
-/// Takes away what stands in these cells and around them: things, and skulls as long as two are left.
+/// Whether one could, without the thing that stands there.
+fn is_open(map: &Map, (x, y): Cell) -> bool {
+    is_bare(map, (x, y)) || matches!(map.at(x, y), Letter::Thing(_))
+}
+
+/// Takes away the things in these cells and around them.
 fn clear(map: &mut Map, cells: &[Cell]) {
     for (x, y) in cells.iter().flat_map(around) {
         if matches!(map.at(x, y), Letter::Thing(_)) {
             map.bare(x, y);
         }
     }
-    for (x, y) in skulls_by(map, cells) {
-        if map.spots(Letter::Foe).len() > 2 {
-            map.bare(x, y);
+}
+
+/// Leaves so many skulls in a room, none that touches these cells. Those that have to move go as far from them as
+/// they can. None if there is no space for all.
+fn settle(room: &mut Room, cells: &[Cell], skulls: usize) -> Option<()> {
+    for (x, y) in skulls_by(&room.place.map, cells) {
+        room.place.map.bare(x, y);
+    }
+    let near: BTreeSet<Cell> = cells.iter().flat_map(around).collect();
+    loop {
+        let there = room.place.map.spots(Letter::Foe);
+        match there.len() {
+            count if count == skulls => return Some(()),
+            count if count > skulls => {
+                let &(x, y) = there.last()?;
+                room.place.map.bare(x, y);
+            }
+            _ => {
+                let taken = taken(room, Encounter::Merchant);
+                let map = &room.place.map;
+                let is_free = |cell: Cell| {
+                    is_bare(map, cell) && !taken.contains(&cell) && !near.contains(&cell)
+                };
+                // Not in a passage, which is two cells wide: the party goes there.
+                let is_in_the_hall = |cell: &Cell| {
+                    around(cell).any(|middle| {
+                        let walls = [Letter::Rock, Letter::Wall];
+                        around(&middle).all(|(x, y)| !walls.contains(&map.at(x, y)))
+                    })
+                };
+                let is_apart = |&(x, y): &Cell| {
+                    let far = |&(to_x, to_y): &Cell| (x - to_x).abs().max((y - to_y).abs());
+                    there.iter().all(|skull| far(skull) > 2) && far(&room.chest) > 1
+                };
+                let free = (1..=14).flat_map(|y| (1..=14).map(move |x| (x, y)));
+                let free = free.filter(|&(x, y)| is_free((x, y)) && is_free((x, y + 1)));
+                let far = |&(x, y): &Cell| {
+                    let far = |&(to_x, to_y): &Cell| (x - to_x).abs() + (y - to_y).abs();
+                    cells.iter().map(far).min()
+                };
+                let (x, y) = free
+                    .filter(is_apart)
+                    .filter(is_in_the_hall)
+                    .max_by_key(far)?;
+                room.place.map.stand(x, y, Letter::Foe);
+            }
         }
     }
 }
@@ -369,49 +422,66 @@ mod tests {
     use crate::kinds::room::draw;
     use crate::kinds::tests::{HERO, on_floor, pals, repo, says, scope};
     use crate::palette::Ink;
-    use crate::screen::Library;
+    use crate::screen::{Art, Library, Mark, Tint};
+    use crate::weather::weather;
     use crate::{dig, dig::check};
     use std::collections::BTreeMap;
     use std::fs;
 
     #[test]
     fn half_of_the_games_have_an_encounter_and_none_comes_twice_running() {
-        let mut shares: BTreeMap<Encounter, usize> = BTreeMap::new();
-        for person in [7, 8] {
+        for person in 7..10 {
+            let mut shares: BTreeMap<Encounter, usize> = BTreeMap::new();
             let games = (0..2000).map(|turn| encounters(person, 1000 * person + turn as i64, turn));
             let games: Vec<Vec<Encounter>> = games.collect();
             for pair in games.windows(2) {
-                // Not even the ones that would take its place.
+                // Not even the one that would take its place.
                 assert!(!pair[0].iter().any(|one| pair[1].contains(one)), "{pair:?}");
             }
             for game in games.iter().filter(|game| !game.is_empty()) {
-                assert_eq!(game.iter().collect::<BTreeSet<_>>().len(), 3);
+                assert!(game.len() == 2 && game[0] != game[1]);
                 *shares.entry(game[0]).or_default() += 1;
             }
+            let all: usize = shares.values().sum();
+            assert!((900..1100).contains(&all), "{shares:?}");
+            assert!(
+                shares.len() == 6 && shares.values().all(|share| (120..215).contains(share)),
+                "{shares:?}"
+            );
         }
-        assert_eq!(shares.len(), 6);
-        let all: usize = shares.values().sum();
-        assert!((1900..2100).contains(&all), "{shares:?}");
-        assert!(
-            shares.values().all(|share| (270..400).contains(share)),
-            "{shares:?}"
-        );
+    }
+
+    #[test]
+    fn each_encounter_comes_in_every_weather() {
+        for person in 7..13 {
+            let mut met = BTreeSet::new();
+            for turn in 0..1000 {
+                let game = 1000 * person + turn as i64;
+                // Apart from each other, as in a game.
+                let sky = weather(person, game + 500_000, turn, false);
+                met.extend(
+                    encounters(person, game, turn)
+                        .first()
+                        .map(|&one| (one, sky)),
+                );
+            }
+            assert_eq!(met.len(), 6 * 5, "{person}: {met:?}");
+        }
     }
 
     #[test]
     fn every_encounter_has_its_space_in_a_room_dug_for_it_in_every_zone() {
         let repo = repo("lantern", 3, 9);
         for encounter in Encounter::ALL {
-            let mut dug = 0;
             for seed in 0..16 {
-                let Some(room) = dig::room_with(encounter, seed) else {
-                    continue;
-                };
-                dug += 1;
                 let what = format!("{encounter:?}, {seed}");
+                let room = dig::room_with(encounter, seed, seed).expect(&what);
+                // An issue is a skull, whatever the party meets.
+                let skulls = |room: &Room| room.place.map.spots(Letter::Foe).len();
+                assert_eq!(skulls(&room), skulls(&dig::room(seed).unwrap()), "{what}");
                 assert_eq!(check(&room), Ok(()), "{what}");
                 assert_eq!(
-                    dig::room_with(encounter, seed).as_ref(),
+                    dig::room_with(encounter, seed, seed).as_ref(),
                     Some(&room),
                     "{what}"
                 );
@@ -465,7 +535,6 @@ mod tests {
                 };
                 assert!(stars(&met) > 3 && stars(&plain) > 3, "{what}: the star");
             }
-            assert!(dug >= 9, "{encounter:?}: {dug} of 16");
         }
     }
 
@@ -473,7 +542,7 @@ mod tests {
     fn a_room_of_a_file_has_an_encounter_only_where_nothing_is() {
         let rooms = Library::load(None).unwrap().rooms;
         for (name, room) in &rooms {
-            let met = Encounter::ALL.map(|encounter| meet(room, encounter, 5, false));
+            let met = Encounter::ALL.map(|encounter| meet(room, encounter, 5, None));
             let fit: Vec<&Room> = met.iter().flatten().collect();
             assert!(!fit.is_empty(), "{name}");
             for met in fit {
@@ -483,7 +552,7 @@ mod tests {
         }
         let hold = &rooms["hold"];
         let is_met =
-            |room: &Room| Encounter::ALL.map(|encounter| meet(room, encounter, 5, false).is_some());
+            |room: &Room| Encounter::ALL.map(|encounter| meet(room, encounter, 5, None).is_some());
         // Nothing is said where the file has something, and nothing fits without its words.
         let mut full = hold.clone();
         for x in 1..=14 {
@@ -493,7 +562,7 @@ mod tests {
         let mut signed = hold.clone();
         signed.place.common.text.push(crate::screen::Text {
             at: (2, WORDS_ROW),
-            ink: crate::screen::Tint::Ink(Ink::GOLD),
+            ink: Tint::Ink(Ink::GOLD),
             say: "{repo.name}".to_owned(),
             center: false,
             blink: None,
@@ -513,7 +582,7 @@ mod tests {
     fn a_wall_opens_on_the_same_room_that_was_there() {
         let mut opened = 0;
         for seed in 0..12 {
-            let Some(room) = dig::room_with(Encounter::Secret, seed) else {
+            let Some(room) = dig::room_with(Encounter::Secret, seed, seed) else {
                 continue;
             };
             let meeting = room.meeting.as_ref().unwrap();
@@ -533,7 +602,7 @@ mod tests {
     #[test]
     fn an_encounter_without_its_space_does_not_pass() {
         let met = |encounter| {
-            let room = (0..).find_map(|seed| dig::room_with(encounter, seed));
+            let room = (0..).find_map(|seed| dig::room_with(encounter, seed, seed));
             room.unwrap()
         };
         let wrong = |mut room: Room, (x, y): Cell, letter| {
@@ -551,6 +620,21 @@ mod tests {
         ] {
             assert_eq!(wrong(trap.clone(), cell, Letter::Wall), what);
         }
+        let mut drawn = trap.clone();
+        drawn.place.common.art.push(Art {
+            at: (x, y + 2),
+            rows: vec![vec![Mark {
+                glyph: '♦',
+                ink: Tint::Ink(Ink::GOLD),
+                ground: Ink::BLACK,
+                is_steady: false,
+            }]],
+            flicker: Vec::new(),
+            every: 1,
+            beat: (1, 1),
+        });
+        let what = format!("no ground for the spikes at {x}, {}", y + 2);
+        assert_eq!(fits(&drawn).unwrap_err(), what);
         let words = trap.meeting.as_ref().unwrap().words;
         let what = format!("no rock under the words at {words}, {WORDS_ROW}");
         assert_eq!(wrong(trap, (words, WORDS_ROW), Letter::Wall), what);
@@ -565,9 +649,69 @@ mod tests {
     }
 
     #[test]
+    fn a_skull_that_moves_stays_in_the_hall() {
+        let mut moved = 0;
+        for seed in 0..60 {
+            let room = dig::room(seed).unwrap();
+            let before = room.place.map.spots(Letter::Foe);
+            let mut settled = room.clone();
+            // One is in the way, and all of them must be there still.
+            if settle(&mut settled, &before[..1], before.len()).is_none() {
+                continue;
+            }
+            let map = &settled.place.map;
+            let after = map.spots(Letter::Foe);
+            assert_eq!(after.len(), before.len());
+            assert_eq!(check(&settled), Ok(()), "{seed}");
+            for (x, y) in after.into_iter().filter(|spot| !before.contains(spot)) {
+                // A passage is two cells wide.
+                let is_wall = |(x, y)| [Letter::Rock, Letter::Wall].contains(&map.at(x, y));
+                let mut middles = around(&(x, y));
+                assert!(
+                    middles.any(|cell| !around(&cell).any(is_wall)),
+                    "{seed}: {x}, {y}"
+                );
+                moved += 1;
+            }
+        }
+        assert!(moved > 20, "{moved}");
+    }
+
+    #[test]
+    fn nobody_rests_in_the_air() {
+        let (snapshot, repo) = (Snapshot::example(), repo("lantern", 3, 0));
+        let mut looks = vec![(HERO.glyph, HERO.ink)];
+        looks.extend(pals(2).iter().map(|pal| (pal.glyph, pal.ink)));
+        let mut before = 0;
+        for seed in 0..60 {
+            let room = dig::room_with(Encounter::Trap, seed, seed).unwrap();
+            let visit = visit(&room, 3);
+            before += usize::from(room.meeting.as_ref().unwrap().step < visit.stop);
+            let scene = draw(
+                &room,
+                &visit,
+                &scope(&snapshot, &repo),
+                &pals(2),
+                &HERO,
+                0,
+                6,
+            );
+            for grid in &scene.frames[visit.stop * 2..visit.stop * 2 + 20] {
+                for (nth, (glyph, ink)) in looks.iter().enumerate() {
+                    if let Some(behind) = visit.stop.checked_sub(nth * 2) {
+                        let (x, y) = visit.way[behind];
+                        assert!(says(grid, x, y, &glyph.to_string(), *ink), "{seed}: {nth}");
+                    }
+                }
+            }
+        }
+        assert!(before > 5, "{before}");
+    }
+
+    #[test]
     fn whoever_passes_a_trap_jumps_and_lands() {
         let room = (0..)
-            .find_map(|seed| dig::room_with(Encounter::Trap, seed))
+            .find_map(|seed| dig::room_with(Encounter::Trap, seed, seed))
             .unwrap();
         let (snapshot, repo) = (Snapshot::example(), repo("lantern", 3, 0));
         let visit = visit(&room, 3);
@@ -607,7 +751,7 @@ mod tests {
         for (encounter, nth) in Encounter::ALL.into_iter().zip(0..) {
             let mut seeds = first + nth * 100..;
             let room = seeds
-                .find_map(|seed| dig::room_with(encounter, seed))
+                .find_map(|seed| dig::room_with(encounter, seed, seed))
                 .unwrap();
             let snapshot = on_floor([6, 16, 26, 36][nth as usize % 4]);
             let scope = scope(&snapshot, &repo);

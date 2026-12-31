@@ -115,15 +115,8 @@ pub fn draw(
             }
             None => {}
         },
-        (Encounter::Animal, cells @ [home, ..]) => {
-            let behind = reached.saturating_sub(party * APART);
-            // Its own cells, then the way: one step for each of the party.
-            let left = (meeting.step + 1).saturating_sub(behind);
-            let (x, y) = match left {
-                0 => (way[behind].0, way[behind].1 + 1),
-                _ if left <= cells.len() => cells[cells.len() - left],
-                _ => *home,
-            };
+        (Encounter::Animal, _) => {
+            let (x, y) = animal(meeting, way, reached as i32 - (party * APART) as i32);
             put(x, y, if since.is_some() { '☝' } else { '⩌' }, Ink::CREAM);
             let is_open = [Letter::Ground, Letter::Floor, Letter::Path].contains(&map.at(x, y - 1));
             if is_open && since.is_some_and(|since| since < CARES) {
@@ -131,5 +124,48 @@ pub fn draw(
             }
         }
         _ => {}
+    }
+}
+
+/// Where the animal is when whoever comes last would be at a step of the way: in its own cell, then one cell at a
+/// time to the feet of that way, and along with them.
+fn animal(meeting: &Meeting, way: &[(i32, i32)], behind: i32) -> (i32, i32) {
+    let feet = |step: usize| (way[step].0, way[step].1 + 1);
+    let mut path = meeting.cells.clone();
+    // From above it goes by where the heads are.
+    if path.last() == Some(&(way[meeting.step].0, way[meeting.step].1 - 1)) {
+        path.push(way[meeting.step]);
+    }
+    match behind - meeting.step as i32 {
+        after @ 0.. => feet(meeting.step + after as usize),
+        left => path[(path.len() as i32 + left).max(0) as usize],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dig;
+    use crate::story::room::visit;
+
+    #[test]
+    fn an_animal_goes_one_cell_at_a_time() {
+        let mut from = std::collections::BTreeSet::new();
+        for seed in 0..60 {
+            let room = dig::room_with(Encounter::Animal, seed, seed).unwrap();
+            let (meeting, way) = (room.meeting.as_ref().unwrap(), visit(&room, 0).way);
+            let cells: Vec<_> = (-9..way.len() as i32)
+                .map(|behind| animal(meeting, &way, behind))
+                .collect();
+            assert_eq!(cells[0], meeting.cells[0], "{seed}");
+            for pair in cells.windows(2) {
+                let far = (pair[0].0 - pair[1].0).abs() + (pair[0].1 - pair[1].1).abs();
+                assert!(far < 2, "{seed}: {pair:?}");
+            }
+            let ((x, y), (to_x, to_y)) = (meeting.cells[0], way[meeting.step]);
+            from.insert(((x - to_x).signum(), (y - to_y - 1).signum()));
+        }
+        // From the left, the right, above and below.
+        assert_eq!(from.len(), 4, "{from:?}");
     }
 }

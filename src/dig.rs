@@ -17,6 +17,9 @@ type Cells = BTreeSet<Cell>;
 /// After this many tries without a good room, one drawn by hand does.
 const TRIES: usize = 50;
 
+/// So many seeds are tried for a room with space for an encounter.
+const SEEDS: i64 = 12;
+
 /// Where the inside of a room may be: the walls take one cell more.
 const INSIDE: RangeInclusive<i32> = 2..=13;
 
@@ -133,12 +136,14 @@ pub fn room(seed: i64) -> Option<Room> {
     tries(seed).take(TRIES).flatten().next()
 }
 
-/// A room of the same kind with an encounter in it; `None` if no try has space for that.
-pub fn room_with(encounter: Encounter, seed: i64) -> Option<Room> {
-    let rooms = tries(seed).take(TRIES).flatten();
-    rooms
-        .filter_map(|room| meet(&room, encounter, seed, true))
-        .next()
+/// A room with an encounter in it, for the same project as the [`room`] of this `seed` and so with as many skulls:
+/// each is an issue. `spot` says where in the room it is. `None` if no try has space for that.
+pub fn room_with(encounter: Encounter, seed: i64, spot: i64) -> Option<Room> {
+    let skulls = room(seed)?.place.map.spots(Letter::Foe).len();
+    // Some shapes have never space for a stall: another seed has another shape.
+    let rooms = (seed..seed + SEEDS).flat_map(|seed| tries(seed).take(TRIES).flatten());
+    let mut met = rooms.filter_map(|room| meet(&room, encounter, spot, Some(skulls)));
+    met.next()
 }
 
 /// The tries of a seed, each with the room it made if that is a good one. They have the shape and the

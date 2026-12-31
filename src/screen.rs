@@ -608,6 +608,13 @@ impl Map {
         }
     }
 
+    /// Lets somebody stand on a cell.
+    pub fn stand(&mut self, x: i32, y: i32, letter: Letter) {
+        if (1..=MAP).contains(&x) && (1..=MAP).contains(&y) {
+            self.cells[((y - 1) * MAP + x - 1) as usize].0 = letter;
+        }
+    }
+
     /// Takes away what stands on a cell.
     pub fn bare(&mut self, x: i32, y: i32) {
         if (1..=MAP).contains(&x) && (1..=MAP).contains(&y) {
