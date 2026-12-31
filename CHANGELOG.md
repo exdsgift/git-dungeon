@@ -24,6 +24,18 @@ All notable changes to git-dungeon are recorded here, following
   with contributions since the last seven empty ones in a row, a floor for every seven
   of those days, and the level of an agent, from the pull requests it signed. Floors and
   levels never go down.
+- Zones: every ten floors the rooms change their colours, from caves to roots, ice and
+  embers, and then from the caves again. It holds for every room, yours too: rock, walls,
+  ground and floor take the colours of the zone, and a thing that would look like the
+  ground turns khaki. In the caves, the first ten floors, a room is as its file says.
+- The floor you are on is written in the rooms, below the minimap: `↓46`, and from floor 100
+  on the number alone. A room of yours that has something there does not show it.
+- The party shows the level of each agent beside its hearts, and its rank as the colour of
+  its box: bronze from level 5, silver from 10, gold with a star from 15. The torch beside
+  your level is your streak, and is out when that is 0. A `party.toml` of yours stays as it
+  is.
+- The slots `{agent.rank.ink}` and `{agent.rank.glyph}`, for lists of your own: the colour of
+  the rank, and the star of the highest.
 - `dungeon.json` keeps how far you have come, under `progress`, and each run goes on
   from there. One without it, as 0.1.0 wrote, is still read: the first run counts the
   last year.
@@ -58,6 +70,9 @@ All notable changes to git-dungeon are recorded here, following
 
 ### Changed
 
+- The box of the active agent is no longer lit: it has the colour of the rank, and the
+  cursor tells who is active.
+- A flame `⟁` in a text stands still while the text has the colour of its `zero`.
 - `Lv`, and the slot `{level}`, has another meaning. It was the contributions of the last
   year divided by 100, from 1 to 99, and could go down. It is now 1 plus the square root
   of a quarter of all the contributions counted, without the 99, and never goes down.
