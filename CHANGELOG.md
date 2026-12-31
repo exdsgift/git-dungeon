@@ -59,6 +59,16 @@ All notable changes to git-dungeon are recorded here, following
 - Weeks of rest have a scene of their own instead of the fight: a camp in the woods, a lake,
   a snowman, a night's sleep, the dawn over the sea or a meadow with fireflies. They take
   turns by game, so they change also while nothing else does.
+- Foes in many variants: in two games out of three, on average, the foe of the week comes in other
+  colours, with something more, such as a crown, horns, a scar or little ones at its feet,
+  and takes a blow in another way. It holds for foes of your own too, whose files need
+  nothing new. Two games in a row never have the same variant.
+- A long streak makes the foe look mightier, never harder to beat: from 7, 30, 100 and 365
+  days on, an aura grows around it and around its name.
+- Loot in twenty pieces, common, rare and legendary: three after a triumph, and one after two
+  victories out of three. A common piece has the colour of bone, a rare one that of a gem, and lights
+  the altar below it, and a legendary one is of gold, with rays. The longer your streak, the
+  likelier the better ones.
 
 ### Changed
 
