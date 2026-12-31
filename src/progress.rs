@@ -197,7 +197,7 @@ mod tests {
             assert_eq!(runs(START..=START + empty, count).streak, streak, "{empty}");
         }
         // It starts again from the first day that is not empty.
-        let back = |day| u32::from(day < START || day >= START + 10);
+        let back = |day| u32::from(!(START..START + 10).contains(&day));
         assert_eq!(runs(START..=START + 12, back).streak, 2);
     }
 
