@@ -9,7 +9,7 @@ use crate::slots::{Pal, Scope};
 
 /// How many moments a step takes, and how many the party stays at the foot of the stairs.
 const STEP: usize = 4;
-const REST: usize = 16;
+const REST: usize = 12;
 
 /// How many moments the number gleams once it has changed.
 const GLEAM: usize = 10;
@@ -41,9 +41,10 @@ pub fn draw(from: u32, scope: &Scope, pals: &[Pal], hero: &Hero) -> Scene {
     let down = STEP * STEPS as usize;
     let frames = (0..down + REST).map(|t| {
         let mut grid = Grid::new();
-        // The new colours come up from below as soon as the number changes.
+        // The new colours come up from below as soon as the number changes, some rows at a time: all that
+        // changes on the screen weighs.
         let changed = t.checked_sub(down - STEP);
-        let is_new = |y: i32| changed.is_some_and(|after| after as i32 >= SIDE - 2 - y);
+        let is_new = |y: i32| changed.is_some_and(|after| after as i32 / 3 >= (SIDE - 2 - y) / 5);
         for (floor, wanted) in [(from, false), (to, true)] {
             let rows = (1..).zip(CAVE).map(|(y, row)| {
                 let row = row.chars();
@@ -75,11 +76,12 @@ pub fn draw(from: u32, scope: &Scope, pals: &[Pal], hero: &Hero) -> Scene {
             let (step, last) = ((t / STEP) as i32 - behind, STEPS + 2 - behind);
             if step >= 0 {
                 let (x, y) = (FIRST.0 + step.min(last), FIRST.1 + step.min(STEPS - 1));
-                let walks = step < last && t % STEP < STEP / 2;
+                // Nothing else moves meanwhile: moments that are equal weigh nothing.
+                let walks = step < last && step % 2 == 0;
                 paint::creature(&mut grid, x, y, glyph, ink, walks);
             }
         }
-        let gleams = changed.is_some_and(|after| after < GLEAM && after / 2 % 2 == 0);
+        let gleams = changed.is_some_and(|after| after < GLEAM);
         let words = format!("Floor {}", if changed.is_some() { to } else { from });
         let long = letters(&words).count() as i32;
         let ink = if gleams { Ink::GOLD } else { Ink::CREAM };
@@ -110,7 +112,7 @@ mod tests {
             let scene = draw(from, &scope(&snapshot, &repo), &pals(2), &HERO);
             check(&scene, &[]);
             let (first, last) = (&scene.frames[0], scene.frames.last().unwrap());
-            assert_eq!(scene.frames.len(), 44);
+            assert_eq!(scene.frames.len(), 40);
             for (grid, floor) in [(first, from), (last, to)] {
                 let words = format!("Floor {floor}");
                 let left = (16 - words.len() as i32) / 2;

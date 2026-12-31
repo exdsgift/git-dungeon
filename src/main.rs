@@ -868,7 +868,11 @@ mod tests {
     #[test]
     fn what_to_compare_with_moves_on_with_the_day_alone() {
         let out = scratch("seen");
-        let room = |login: &str| options(&format!("{login} --screen room"), &out);
+        write(&out, "my.toml", "show = [\"room\"]");
+        let room = |login: &str| Options {
+            config: Some(out.join("my.toml")),
+            ..options(login, &out)
+        };
         run(&room("someone"), reader).unwrap();
         let first = seen(&out);
         assert_eq!(first["before"], Value::Null);

@@ -17,9 +17,13 @@ pub fn draw(place: &Place, weather: Weather, scope: &Scope, pals: &[Pal], hero: 
     }
 }
 
-/// How many moments a door takes to open, from when it is seen closed.
-pub const OPENS: usize = 16;
-const CLOSED: usize = 6;
+/// How many moments a door stays closed, and how many pass from one step to the next as it opens.
+const CLOSED: usize = 8;
+const STEP: usize = 3;
+
+/// How many columns each leaf has gone at each step. The steps are few, and the door is mostly black: all that
+/// changes on the screen weighs.
+const GONE: [i32; 3] = [2, 5, LEAF];
 
 /// What is written across the door.
 const SIGN: [&str; 2] = ["New", " place"];
@@ -31,14 +35,16 @@ const LEAF: i32 = 7;
 /// Puts a door before the first moments of a place that nobody has seen yet. It opens in two.
 pub fn open(frames: &mut [Grid]) {
     for (t, grid) in frames.iter_mut().enumerate() {
-        let gone = t.saturating_sub(CLOSED).div_ceil(2) as i32;
+        let step = t.checked_sub(CLOSED).map(|since| since / STEP);
+        let gone = step.map_or(0, |step| GONE[step.min(GONE.len() - 1)]);
         for (column, y) in (0..LEAF).flat_map(|column| (1..=14).map(move |y| (column, y))) {
             // Counted from where the leaves meet.
             let (glyph, ink) = match (column, y) {
-                (1, 7 | 8) => ('⊙', Ink::GOLD),
-                (_, 1 | 4 | 11 | 14) => ('▤', Ink::STONE),
-                (0, _) => ('║', Ink::CLAY),
-                _ => ('▥', Ink::WOOD),
+                (1, 8 | 9) => ('⊙', Ink::GOLD),
+                (0 | 6, 3 | 11) => ('⊡', Ink::STONE),
+                (_, 3 | 11) => ('═', Ink::STONE),
+                (0 | 6, _) => ('║', Ink::WOOD),
+                _ => (' ', Ink::BLACK),
             };
             let sign = [
                 SIGN[0].chars().rev().nth(column as usize),
@@ -371,8 +377,8 @@ mod tests {
             });
             columns.count()
         };
-        assert_eq!(hidden(CLOSED), 14);
-        for t in CLOSED + 1..=CLOSED + 14 {
+        assert_eq!(hidden(CLOSED - 1), 14);
+        for t in CLOSED..CLOSED + 3 * STEP {
             let (now, before) = (&scene.frames[t], &scene.frames[t - 1]);
             assert!(hidden(t) <= hidden(t - 1), "{t}");
             // The middle is never covered again.
@@ -380,6 +386,6 @@ mod tests {
                 |grid: &Grid, t: usize| (1..15).all(|y| grid.get(7, y) == bare[t].get(7, y));
             assert!(is_open(now, t) || !is_open(before, t - 1), "{t}");
         }
-        assert!(scene.frames[OPENS + 4..] == bare[OPENS + 4..]);
+        assert!(scene.frames[CLOSED + 2 * STEP..] == bare[CLOSED + 2 * STEP..]);
     }
 }
