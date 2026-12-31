@@ -6,6 +6,16 @@ All notable changes to git-dungeon are recorded here, following
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-31
+
+The game follows your work more closely, and is another one each day. What your week was like
+decides how the fight ends, you go down floors and up levels, and chance gives each game its
+rooms, encounters, weather, foes and loot. It also goes on when GitHub cannot be read.
+
+If you copied the example workflow, it has changed: see `actions: write`, `timeout-minutes`,
+`id: game` with its new last step, and the publishing of `dungeon.json` below. The game works
+without these changes.
+
 ### Added
 
 - `show` takes every name that `--screen` does: `foes/bug` for the fight with one foe,
@@ -39,7 +49,7 @@ All notable changes to git-dungeon are recorded here, following
   none, and neither has what is asked for by its name.
 - The slots `{streak}`, `{floor}` and `{agent.level}`, for screens of your own: the days
   with contributions since the last seven empty ones in a row, a floor for every seven
-  of those days, and the level of an agent, from the pull requests it signed. Floors and
+  days with contributions, and the level of an agent, from the pull requests it signed. Floors and
   levels never go down.
 - Zones: every ten floors the rooms change their colours, from caves to roots, ice and
   embers, and then from the caves again. It holds for every room, yours too: rock, walls,
@@ -85,7 +95,6 @@ All notable changes to git-dungeon are recorded here, following
 - The example workflow publishes `dungeon.json` also when no picture was drawn, so that its
   date is that of the last reading. In a copy, take out the first `if` of the step
   `Publish the picture on the branch dungeon`, down to its `fi`.
-
 - Weeks of rest have a scene of their own instead of the fight: a camp in the woods, a lake,
   a snowman, a night's sleep, the dawn over the sea or a meadow with fireflies. They take
   turns by game, so they change also while nothing else does.
@@ -172,5 +181,6 @@ All notable changes to git-dungeon are recorded here, following
 - A GitHub Action, and a workflow to copy that draws the next game every day and
   publishes it on a branch of its own, so the profile's history does not grow.
 
-[Unreleased]: https://github.com/exdsgift/git-dungeon/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/exdsgift/git-dungeon/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/exdsgift/git-dungeon/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/exdsgift/git-dungeon/releases/tag/v0.1.0

@@ -14,6 +14,7 @@
   <a href="#what-is-what">What is what</a> ·
   <a href="#places">Places</a> ·
   <a href="#foes">Foes</a> ·
+  <a href="#your-party">Your party</a> ·
   <a href="#make-it-yours">Make it yours</a>
 </p>
 
@@ -22,8 +23,20 @@ places to explore, their open issues are skulls, the coding agents you work with
 your week is a fight. Every day it plays a new game, with your next two projects.
 
 <p align="center">
-  <img src="docs/game.gif" width="320" alt="A game: a title by the fire, the party, a project seen from above, its room with a chest, a fight, another project, the spells and a map" />
+  <img src="docs/game.gif" width="320" alt="A game: a title by the fire, the party with its levels, a tower on an island in the snow, its room where a star falls beside the chest, a fight won against Legacy, which leaves three pieces of loot, a garden in the snow, its room with a fountain, the spells and a map" />
 </p>
+
+You do your work as always, and the game follows it:
+
+| What you did decides                                | Chance decides                                       |
+| --------------------------------------------------- | ---------------------------------------------------- |
+| How the fight of the week ends, blow by blow        | How the foe looks, and what it leaves when it falls  |
+| Your level, your streak and the floor you are on    | The room inside each place, nearly always a new one  |
+| Who is in your party, and at what level             | Rain, snow, fog or night over the places             |
+| What is new: a star, an issue closed, another floor | Whom you meet on the way                             |
+
+**A day off is never punished.** Levels and floors never go down, nobody gets hurt, and in a quiet week the
+party [rests](#foes), by a fire or at a lake.
 
 ## Set it up
 
@@ -52,7 +65,7 @@ your profile's history does not grow.
 ### Let your coding agent do it
 
 <p align="center">
-  <img src="docs/chest.gif" width="420" alt="You call, Claude and Codex cross a room to a chest, and a star comes out of it" />
+  <img src="docs/chest.gif" width="420" alt="In a room of ice on floor 26 you call, Claude and Codex go to a chest, and a star comes out of it" />
 </p>
 
 Paste this into Claude Code, Codex, Cursor or any agent that can use `git` and the
@@ -80,7 +93,7 @@ Set up git-dungeon on my GitHub profile: https://github.com/exdsgift/git-dungeon
 | Question                            | Default                                           | You could say                     | What it sets                         |
 | ----------------------------------- | ------------------------------------------------- | --------------------------------- | ------------------------------------ |
 | Which projects should be in it?     | the six you committed to most in the last 90 days | "Always show `octo-hero/lantern`" | `projects` in `dungeon.toml`         |
-| How long should a game be?          | two projects, about 45 seconds                    | "One project, I like it short"    | `show` in `dungeon.toml`             |
+| How long should a game be?          | two projects, about 50 seconds                    | "One project, I like it short"    | `show` in `dungeon.toml`             |
 | Which agents are in the party?      | those found in your pull requests                 | "Add Codex to them"               | `agents` in `dungeon.toml`           |
 | How often should it play a new one? | every day                                         | "Every Monday"                    | `cron: "50 0 * * 1"` in the workflow |
 | Where in your README, and how wide? | on top, centred, 320 pixels                       | "Under my bio"                    | the picture in `README.md`           |
@@ -111,7 +124,7 @@ Woods and water are scenery. The rest stands for something real.
   </tr>
   <tr>
     <td align="center" width="56"><img src="docs/glyphs/skull.png" width="30" alt="" /></td>
-    <td><b>An open issue</b> of the project you are in</td>
+    <td><b>An open issue</b> of the project you are in. Close it, and the party beats a skull</td>
     <td align="center" width="56"><img src="docs/glyphs/heart.png" width="30" alt="" /></td>
     <td><b>Friendship.</b> A heart at 1, 5, 20, 50 and 100 pull requests merged with an agent</td>
   </tr>
@@ -141,21 +154,20 @@ Woods and water are scenery. The rest stands for something real.
   </tr>
 </table>
 
-**What is new happens in the game.** A star you got falls into the room of its project, and for an issue that was
-closed the party beats a skull. A new floor has its stairs, a new project a door that opens, a level goes up before
-your eyes, and the blow of your best day in eight weeks is of gold. Two a game at most:
+### What is new
+
+<p align="center">
+  <img src="docs/news.gif" width="840" alt="Three rooms: a star falls beside a chest and the count goes from 341 to 342, the party beats a skull with the words Issue closed, and the party goes down the stairs from floor 30, of ice, to floor 31, of embers" />
+</p>
+
+What happened since the last game happens in this one. A star falls into the room of its project, a closed
+issue is a skull beaten, and a new floor has its stairs. A new project has a door that opens, a level goes up
+before your eyes, and the blow of your best day in eight weeks is of gold. Two a game at most:
 [all of them](docs/configuration.md#what-is-new-since-the-last-game).
 
 ## Places
 
-Every project gets one of these, and keeps it. You see it from above, then the party goes in. The room
-inside is a new one each time: a hall, a cave or twin chambers, a library, a crypt or a garden, with a
-chest to find. Every ten floors the rooms change their colours: caves, roots, ice, embers, and then
-caves again.
-
-No two days look the same. One game in two has rain, snow, fog or night over its places, and in about as
-many the party meets something on its way: a merchant, a trap, a secret passage, a fountain, a chest that
-bites, or an animal that comes along. Nobody gets hurt.
+Every project gets one of these, and keeps it while you work on it. You see it from above, then the party goes in.
 
 <table>
   <tr>
@@ -169,6 +181,28 @@ bites, or an animal that comes along. Nobody gets hurt.
     <td align="center"><img src="docs/places/cells.png" width="260" alt="Three round green enclosures with an eye in each" /><br /><code>cells</code></td>
   </tr>
 </table>
+
+### Inside
+
+<p align="center">
+  <img src="docs/rooms.gif" width="840" alt="Six rooms, each deeper than the one before: a merchant in the caves of floor 6, a trap among the roots of floor 16, a secret passage in the ice of floor 26, a fountain in the embers of floor 36, a chest that bites in the caves of floor 46 and an animal that comes along on floor 56" />
+</p>
+
+The room is nearly always a new one: a hall, a cave or twin chambers, a library, a crypt or a garden, with a
+chest to find. In about half of the games the party meets something in it: a merchant, a trap, a secret passage,
+a fountain, a chest that bites, or an animal that comes along.
+
+You go one floor deeper for every 7 days with contributions, and every ten floors the colours change: caves,
+roots, ice, embers, and then caves again.
+
+### Weather
+
+<p align="center">
+  <img src="docs/weather.gif" width="560" alt="Rain over a keep, snow over a tower on an island, fog over an arena and night over a garden" />
+</p>
+
+Half of the games are clear. The others have rain, snow, fog or night over their places, and snow comes more
+often in winter.
 
 ### Draw your own
 
@@ -207,26 +241,34 @@ with a boat.
 ## Foes
 
 <p align="center">
-  <img src="docs/foes.gif" width="840" alt="The ten foes: Legacy, Bug, Flaky, Overdue, Leak, Tangle, Depends, Relapse, Clash and Backlog" />
+  <img src="docs/foes.gif" width="840" alt="The ten foes, Legacy, Bug, Flaky, Overdue, Leak, Tangle, Depends, Relapse, Clash and Backlog, each as it is and then in other colours, with something more such as horns or a crown, and an aura" />
 </p>
 
-A new one comes each week. You and your first two agents fight it over the last seven whole days, and each day
-strikes with its contributions, the best one hardest. How it ends is a matter of what your weeks are like:
+A new one comes each week. Legacy is the code nobody dares to touch, Flaky goes dark now and then, and Backlog
+eats everything. The same foe may come back tomorrow in other colours, with a crown, horns or little ones at its
+feet.
+
+You and your first two agents fight it over the last seven whole days. Each day strikes with its contributions,
+the best one hardest, and how it ends depends on what your weeks are like:
+
+<p align="center">
+  <img src="docs/week.gif" width="840" alt="Three fights. Triumph: Bug bursts and leaves three pieces of loot. Won: Flaky falls and leaves one. Retreat: Backlog still stands, and the party is in one piece" />
+</p>
 
 | Your week, beside your usual one | What happens                                                             |
 | -------------------------------- | ------------------------------------------------------------------------ |
 | Half as much again, or more      | **Triumph.** The foe bursts, and leaves three pieces of loot on the altar |
 | About the same                   | **Victory.** The foe falls, and often leaves a piece of loot. So it does if you are new, or did nothing in most of the eight weeks before |
 | Less than two fifths             | **Retreat.** The foe stands, and everybody leaves in one piece           |
-| Less than a fifth, or nothing    | **Rest.** No fight: a camp, a lake, snow, a night's sleep, the dawn or a meadow, another one in each game |
+| Less than a fifth, or nothing    | **Rest.** No fight, but one of the six scenes below, another one in each game |
 
-Your contributions decide how it ends, and chance only how it looks. The same foe may come back tomorrow in
-other colours, with a crown, horns or little ones at its feet. A long streak makes it look mightier, with an
-aura that grows from 7, 30, 100 and 365 days on, and never harder to beat. It also brings better loot: what a
-foe leaves on the altar is common, rare or, if you are lucky, legendary.
+<p align="center">
+  <img src="docs/rest.gif" width="840" alt="Six scenes of rest: a camp in the woods, fishing at a lake, a snowman by a cabin, a night's sleep, the dawn over the sea, and a tree with fireflies that make a heart" />
+</p>
 
-Nobody ever falls, a day off costs nothing, and next week is another week. Legacy is the code nobody dares to touch, Flaky goes dark now and then, and Backlog
-eats everything.
+Nobody ever falls, and next week is another week. Only 7 empty days in a row put out the torch of your streak.
+A long one gives the foe an aura, from 7, 30, 100 and 365 days on: it looks mightier, and is never harder to beat.
+It also brings better loot, which is common, rare or, if you are lucky, legendary.
 
 ## Your party
 
@@ -237,8 +279,12 @@ eats everything.
 The agents found in your public pull requests join by themselves. You can also
 [name them](docs/configuration.md#which-agents): `agents = "auto, codex"` adds Codex to the ones found.
 
+<p align="center">
+  <img src="docs/party.gif" width="320" alt="The party: octo-hero goes up to level 23, with a streak of 112 days; Claude, level 15, in a box of gold with a star; Codex, which goes up to level 8, and Copilot, level 6, in boxes of bronze; each with its hearts and the pull requests merged" />
+</p>
+
 Each has a level, which grows with the pull requests it signed. Its box turns bronze at level 5, silver at 10,
-and gold with a star at 15.
+and gold with a star at 15. On top are your own level and the torch of your streak.
 
 ## Make it yours
 
@@ -273,7 +319,8 @@ lists of your own.
 ## What it reads
 
 Only what anyone can see on your profile: projects, stars, issues, languages, contributions and your
-public pull requests. No private repository, no secret, and no text of a pull request is kept:
+public pull requests. No private repository, no secret, and no text of a pull request is kept. How far you
+have come is written in `dungeon.json`, beside the picture and as public as it is:
 [what is read, in detail](docs/configuration.md#what-is-read).
 
 ## Credits
