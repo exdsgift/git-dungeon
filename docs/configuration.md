@@ -163,8 +163,8 @@ version of git-dungeon that does not know them, or if they are damaged.
 ## How a fight looks
 
 What you did decides how a fight ends: who wins, each blow and the life left. Chance decides only how it looks,
-and draws again for each account, day and game. The same three always give the same picture, and what is
-drawn for a game is never drawn again for the next one.
+and draws again for each account, day and game. The same three always give the same picture, and
+the next game never has the same variant of the foe, nor the same piece of loot.
 
 - **The foe.** One game in three, on average, has the foe as its file says, and never two in a row. The others
   change its colours, give it something more and have it take a blow in another way.

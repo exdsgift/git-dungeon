@@ -89,16 +89,17 @@ impl Look {
     pub fn new(seed: i64, turn: u64, streak: u32, chapter: Chapter) -> Look {
         let chance = Chance { seed, turn };
         let might = STREAKS.iter().filter(|&&days| streak >= days).count();
-        // Two games in a row never both have the plain foe, nor both a victory without loot; and of the
-        // two, one game has at most one, so there is always something to find.
-        let variant = (!chance.is_usual(0, 0)).then(|| Variant {
+        // The foe is plain in a third of the games: two in three of the even turns, so never twice running.
+        let is_plain = turn % 2 == 0 && noise(seed, 0) < 2. / 3.;
+        let variant = (!is_plain).then(|| Variant {
             coat: chance.coat(1),
             more: Trait::ALL[chance.any(2, Trait::ALL.len())],
             manner: Manner::ALL[chance.any(3, Manner::ALL.len())],
         });
         let pieces = match chapter {
             Chapter::Triumph => 3,
-            Chapter::Victory => usize::from(!chance.is_usual(4, 1)),
+            // Whatever the turn: if some had less loot than others, so would the pieces of those turns.
+            Chapter::Victory => usize::from(noise(seed, 4) >= 1. / 3.),
             Chapter::Retreat | Chapter::Rest => 0,
         };
         Look {
@@ -116,12 +117,6 @@ struct Chance {
 }
 
 impl Chance {
-    /// Whether it is as usual, in a third of the games: two in three of every other turn, those that
-    /// are even or odd as `side` says.
-    fn is_usual(&self, draw: u32, side: u64) -> bool {
-        self.turn % 2 == side && noise(self.seed, draw) < 2. / 3.
-    }
-
     /// Any of `count` options, as likely as the others.
     fn any(&self, draw: u32, count: usize) -> usize {
         (noise(self.seed, draw) * count as f64) as usize
@@ -212,19 +207,11 @@ mod tests {
                 if let (Some(one), Some(next)) = (one.variant, next.variant) {
                     assert_ne!(one.coat, next.coat, "{turn}");
                 }
-                assert!(one.loot.len() + next.loot.len() > 0, "{turn}");
                 assert!(
                     !one.loot.iter().any(|one| next.loot.contains(one)),
                     "{turn}"
                 );
             }
-        }
-    }
-
-    #[test]
-    fn a_game_has_a_foe_or_a_prize_to_be_surprised_by() {
-        for look in looks(0, Chapter::Victory) {
-            assert!(look.variant.is_some() || !look.loot.is_empty());
         }
     }
 
@@ -279,6 +266,28 @@ mod tests {
             assert!(common < before.0 && rares > before.1 && legends > before.2);
             before = (common, rares, legends);
             assert_eq!(pieces.len(), COMMON + RARE + LEGENDARY);
+        }
+    }
+
+    #[test]
+    fn every_piece_comes_as_often_as_the_others_of_its_rarity() {
+        for chapter in [Chapter::Victory, Chapter::Triumph] {
+            let mut found: BTreeMap<Loot, usize> = BTreeMap::new();
+            for piece in looks(365, chapter).flat_map(|look| look.loot) {
+                *found.entry(piece).or_default() += 1;
+            }
+            let rarity = |piece: &Loot| std::mem::discriminant(piece);
+            for (piece, &times) in &found {
+                let alike = found
+                    .iter()
+                    .filter(|(other, _)| rarity(other) == rarity(piece));
+                let (count, all) = alike.fold((0, 0), |(n, sum), (_, times)| (n + 1, sum + times));
+                let share = (times * count) as f64 / all as f64;
+                assert!(
+                    (share - 1.).abs() < 0.15,
+                    "{chapter:?}, {piece:?}: {share:.2}"
+                );
+            }
         }
     }
 
