@@ -6,7 +6,7 @@ use crate::data::{Day, Repo, Snapshot, civil_date, day_number};
 use crate::encode::MOMENT;
 use crate::grid::Grid;
 use crate::kinds::{Scene, check};
-use crate::news::told;
+use crate::news::{News, stars_before, told};
 use crate::noise::noise;
 use crate::progress::Progress;
 use crate::screen::Library;
@@ -317,6 +317,8 @@ impl Person {
         let (config, library) = (Config::default(), Library::load(None).unwrap());
         let show = &config.pictures[0].show;
         let (mut file, mut met) = (None::<String>, BTreeMap::new());
+        // The stars that each project had when a game last told of them.
+        let mut heard: BTreeMap<usize, u32> = BTreeMap::new();
         for day in 0..DAYS {
             for is_again in [false, true]
                 .into_iter()
@@ -367,6 +369,17 @@ impl Person {
                     let kind = format!("{one:?}");
                     let kind = kind.split(['(', ' ']).next().unwrap();
                     *met.entry(kind.to_owned()).or_insert(0) += 1;
+                    if let News::Star(at) = one {
+                        // It goes on from there: whatever has come meanwhile is told, together if need be.
+                        let from = stars_before(&snapshot, *at).unwrap();
+                        let last = heard.insert(*at, snapshot.repos[*at].stars);
+                        assert_eq!(last.unwrap_or(from), from, "{what}: a star is lost");
+                    }
+                }
+                for (&at, &stars) in &heard {
+                    // One comes every twenty days.
+                    let waiting = snapshot.repos[at].stars - stars;
+                    assert!(waiting <= 2, "{what}: {waiting} stars wait");
                 }
                 snapshot.remember(&[told]);
                 let text = Some(serde_json::to_string(&snapshot).unwrap());
@@ -375,15 +388,10 @@ impl Person {
             }
         }
         println!("{}: {met:?}", self.name);
-        let count = |kind| met.get(kind).copied().unwrap_or(0);
-        // Each project had 18, and the last one may still wait. Those of the new account came later, and
-        // each of them was new once.
-        let (stars, new) = match self.name {
-            "new" => (1, self.projects),
-            _ => (17 * self.projects, 0),
-        };
-        assert!(count("Star") >= stars);
-        assert_eq!(count("Project"), new);
+        assert_eq!(heard.len(), self.projects);
+        // Those of the new account came later, and each of them was new once.
+        let new = if self.name == "new" { self.projects } else { 0 };
+        assert_eq!(met.get("Project").copied().unwrap_or(0), new);
     }
 }
 
