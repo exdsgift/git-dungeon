@@ -68,7 +68,7 @@ name with spaces or signs, such as `"C#"`, goes between quotes.
 | `spells`         | Your four languages                                                                                 |
 | `chart`          | Your last eight weeks on a map. On the left, for the last seven whole days: how many you were active, and the pull requests merged. Below, the open issues of the projects shown |
 | `places/tower`   | One place, with the project that has it; `rooms/tower` is its room                                  |
-| `foes/bug`       | Your last seven whole days against one foe; in a week of rest it sleeps                             |
+| `foes/bug`       | Your last seven whole days against one foe, in its [look](#how-a-fight-looks) of that game; in a week of rest it sleeps |
 | a list of yours  | By the name of its [file](screen-files.md)                                                          |
 
 The usual week that a fight is measured by is the middle one of the eight before the last seven days, or of the
@@ -159,6 +159,29 @@ as long as they are still in that year.
 The numbers are kept under `progress` in `dungeon.json`, on the `dungeon` branch. They are counted again
 from the last year, and may be lower, if you delete the branch, rename your account, play once with an older
 version of git-dungeon that does not know them, or if they are damaged.
+
+## How a fight looks
+
+What you did decides how a fight ends: who wins, each blow and the life left. Chance decides only how it looks,
+and draws again for each account, day and game. The same three always give the same picture, and
+the next game never has the same variant of the foe, nor the same piece of loot.
+
+- **The foe.** One game in three, on average, has the foe as its file says, and never two in a row. The others
+  change its colours, give it something more and have it take a blow in another way.
+- **Its aura.** It tells your streak: bronze from 7 days on, silver from 30, gold from 100, and gold that
+  shines from 365. The foe is no harder to beat.
+- **The loot.** Three pieces after a triumph, and one after two victories out of three. A common piece has the
+  colour of bone; a rare one that of a gem, with a line of light below it; a legendary one is of gold, with rays. Only
+  the first piece may be legendary. These are its chances, which grow with the streak; the other two pieces of a
+  triumph are common as often, and else rare:
+
+| Streak      | Common | Rare | Legendary |
+| ----------- | ------ | ---- | --------- |
+| Below 7     | 75%    | 22%  | 3%        |
+| From 7      | 68%    | 27%  | 5%        |
+| From 30     | 60%    | 32%  | 8%        |
+| From 100    | 50%    | 38%  | 12%       |
+| From 365    | 35%    | 45%  | 20%       |
 
 ## In the workflow
 

@@ -2,4 +2,5 @@
 //! of a grid, an ink or a moment.
 
 pub mod fight;
+pub mod look;
 pub mod room;

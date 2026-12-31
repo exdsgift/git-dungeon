@@ -563,6 +563,7 @@ impl Check {
                         .clone()
                         .unwrap_or_else(|| Tint::Ink(self.letter(&place, ink))),
                     ground: self.letter(&place, ground.unwrap_or('k')),
+                    is_steady: false,
                 });
             }
             rows.push(row);
@@ -935,6 +936,7 @@ mod tests {
             glyph: '◉',
             ink: Tint::Ink(Ink::GOLD),
             ground: Ink::BLACK,
+            is_steady: false,
         };
         assert_eq!(foe.poses.len(), 1);
         assert_eq!(foe.poses[0].rows[1][1], eye);
@@ -1463,6 +1465,7 @@ mod tests {
             glyph: '─',
             ink: Tint::Ink(Ink::NAVY),
             ground,
+            is_steady: false,
         };
         assert_eq!((art[0].at, art[0].rows[0].len()), ((1, 2), 14));
         assert_eq!(art[0].rows[0][0], line(Ink::BLACK));

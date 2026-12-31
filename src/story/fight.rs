@@ -1,6 +1,7 @@
 //! What the last seven whole days were like, and so what happens in them: a fight with the foe of the
 //! week, which each day strikes or leaves in peace, or a rest.
 
+use super::look::Look;
 use crate::data::{Day, day_number};
 use crate::noise::noise;
 use std::cmp::Reverse;
@@ -40,6 +41,8 @@ pub struct Fight {
     /// The life the foe begins with.
     pub life: u64,
     pub turns: [Turn; 7],
+    /// How it looks this time, which changes nothing of the above.
+    pub look: Look,
 }
 
 /// Which of `foes` has the week of the last whole day before a date, given as `YYYY-MM-DD`. A week
@@ -112,6 +115,7 @@ pub fn fight(days: &[Day], collected: &str, merged: &[u32]) -> Fight {
         chapter: chapter(days, collected),
         life,
         turns,
+        look: Look::default(),
     }
 }
 

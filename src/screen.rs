@@ -225,6 +225,8 @@ pub struct Mark {
     pub glyph: char,
     pub ink: Tint,
     pub ground: Ink,
+    /// Whether it keeps its ink in a picture that changes. No file says so.
+    pub is_steady: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]

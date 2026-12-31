@@ -1,6 +1,8 @@
 //! The week as a fight with a foe, seen from the front: each day the party strikes it, or leaves it in
 //! peace. In a week of rest the foe sleeps.
 
+mod look;
+
 use super::Scene;
 use super::common::art;
 use crate::font::shape;
@@ -10,6 +12,7 @@ use crate::palette::Ink;
 use crate::screen::{Art, Fight as Arena, Foe, Tint};
 use crate::slots::Scope;
 use crate::story::fight::{Chapter, Fight, Turn};
+use crate::story::look::Manner;
 use std::cmp::Ordering;
 
 /// How many moments a day lasts, and the whole week.
@@ -48,9 +51,10 @@ pub fn draw(
     party: &[(char, Ink)],
     scope: &Scope,
 ) -> Scene {
+    let dressed = fight.look.variant.map(|variant| look::dress(foe, variant));
     let stage = Stage {
         arena,
-        foe,
+        foe: dressed.as_ref().unwrap_or(foe),
         fight,
         party,
         scope,
@@ -89,7 +93,7 @@ impl Stage<'_> {
             return grid;
         }
         let turn = &self.fight.turns[today];
-        self.name(&mut grid, self.foe.ink, Ink::STONE);
+        self.name(&mut grid, self.foe.ink, t);
         self.foe_at(&mut grid, turn, hour, t);
         for (i, &(glyph, ink)) in self.party.iter().enumerate() {
             let is_up = turn.striker == Some(i) && UP.contains(&hour);
@@ -100,7 +104,8 @@ impl Stage<'_> {
                 if hour == ANSWERS {
                     // What the foe throws is halfway.
                     let x = (HEART.0 + STAND[i]) / 2;
-                    grid.put(x, FLOOR - 2, '•', Ink::PINK, Ink::BLACK);
+                    let (glyph, ink) = look::missile(self.manner());
+                    grid.put(x, FLOOR - 2, glyph, ink, Ink::BLACK);
                 } else if STAGGERS.contains(&hour) {
                     paint::creature(&mut grid, STAND[i], FLOOR, '✕', Ink::PINK, true);
                     grid.put(STAND[i], FLOOR + 1, '¨', ink, Ink::BLACK);
@@ -128,8 +133,23 @@ impl Stage<'_> {
         grid
     }
 
-    fn name(&self, grid: &mut Grid, ink: Ink, frame: Ink) {
+    fn manner(&self) -> Option<Manner> {
+        self.fight.look.variant.map(|variant| variant.manner)
+    }
+
+    /// The name of a foe that stands, in a box as mighty as it is.
+    fn name(&self, grid: &mut Grid, ink: Ink, t: usize) {
+        look::frame(grid, self.fight.look.might, t);
+        self.say(grid, ink);
+    }
+
+    /// The name of a foe that has fallen.
+    fn fallen(&self, grid: &mut Grid, frame: Ink) {
         paint::border(grid, (6, 1), (9, 3), frame);
+        self.say(grid, Ink::ASH);
+    }
+
+    fn say(&self, grid: &mut Grid, ink: Ink) {
         let width = letters(&self.foe.name).count() as i32;
         let x = 6 + (9 - width) / 2;
         grid.say(x, 2, &self.foe.name, ink, Ink::BLACK);
@@ -153,12 +173,20 @@ impl Stage<'_> {
     fn foe_at(&self, grid: &mut Grid, turn: &Turn, hour: usize, t: usize) {
         let is_hit = turn.blow > 0 && LANDS.contains(&hour);
         let is_shaken = turn.is_critical && is_hit;
+        let age = hour.wrapping_sub(LANDS.start);
+        let manner = self.manner().filter(|_| is_hit);
         match self.pose(t) {
-            pose if is_shaken && hour == LANDS.start => self.stand(grid, &white(pose), 0, t),
-            pose => self.stand(grid, pose, i32::from(is_shaken), t),
+            pose if is_shaken && age == 0 => self.stand(grid, &white(pose), (0, 0), t),
+            pose if is_shaken => self.stand(grid, pose, (1, 0), t),
+            pose if manner == Some(Manner::Flares) => self.stand(grid, &white(pose), (0, 0), t),
+            pose => self.stand(grid, pose, look::thrown(manner, age), t),
         }
-        for one in &self.foe.art {
-            art(grid, one, (0, 0), self.scope, t);
+        // A blow puts the aura out for a moment, so that all of it is seen, and its number.
+        if !is_hit && !(turn.is_critical && UP.contains(&hour)) {
+            self.aura(grid, self.pose(t), t);
+        }
+        if manner == Some(Manner::Sheds) {
+            look::sheds(grid, HEART, self.foe.ink, age);
         }
         if turn.is_critical && UP.contains(&hour) {
             burst(grid, hour - UP.start);
@@ -172,10 +200,20 @@ impl Stage<'_> {
         }
     }
 
-    /// Draws a pose on the altar, so many cells to the right.
-    fn stand(&self, grid: &mut Grid, pose: &Art, aside: i32, t: usize) {
+    /// Draws a pose on the altar, so many cells to the right and down, with what the foe brings.
+    fn stand(&self, grid: &mut Grid, pose: &Art, (right, down): (i32, i32), t: usize) {
         let (left, top) = corner(pose);
-        art(grid, pose, (left + aside, top), self.scope, t);
+        art(grid, pose, (left + right, top + down), self.scope, t);
+        for one in &self.foe.art {
+            art(grid, one, (0, 0), self.scope, t);
+        }
+    }
+
+    /// The aura of the foe that stands on the altar in a pose.
+    fn aura(&self, grid: &mut Grid, pose: &Art, t: usize) {
+        let cells = self.pieces(pose).into_iter();
+        let cells = cells.map(|(x, y, ..)| (x, y)).collect();
+        look::aura(grid, &cells, self.fight.look.might, t);
     }
 
     /// What there is so many moments `after` the end of the fight.
@@ -184,36 +222,30 @@ impl Stage<'_> {
         // Where each of the party is.
         let place: fn(usize, usize) -> (i32, i32) = match self.fight.chapter {
             Chapter::Triumph => {
-                self.name(grid, Ink::ASH, Ink::GOLD);
+                self.fallen(grid, Ink::GOLD);
                 self.shatter(grid, after, t);
+                if let Some(after) = after.checked_sub(7) {
+                    look::loot(grid, &self.fight.look.loot, after);
+                }
                 if after >= 5 {
                     grid.put(8, 8, '★', blink, Ink::BLACK);
-                }
-                let loot = [
-                    (7, '₲', Ink::GOLD),
-                    (9, '₲', Ink::GOLD),
-                    (6, '⚱', Ink::CLAY),
-                    (10, '⛨', Ink::BLUE),
-                ];
-                let there = after.saturating_sub(5) / 2;
-                for (x, glyph, ink) in loot.into_iter().take(there) {
-                    grid.put(x, 9, glyph, ink, Ink::BLACK);
                 }
                 word(grid, "Triumph", blink);
                 |i, after| (STAND[i], FLOOR - i32::from((after / 3 + i) % 2 == 0))
             }
             Chapter::Retreat | Chapter::Rest => {
-                self.name(grid, self.foe.ink, Ink::STONE);
-                self.stand(grid, self.pose(t), 0, t);
-                for one in &self.foe.art {
-                    art(grid, one, (0, 0), self.scope, t);
-                }
+                self.name(grid, self.foe.ink, t);
+                self.stand(grid, self.pose(t), (0, 0), t);
+                self.aura(grid, self.pose(t), t);
                 word(grid, "Retreat", Ink::CREAM);
                 |i, after| (STAND[i] - after.saturating_sub(2) as i32 / 3, FLOOR)
             }
             Chapter::Victory => {
-                self.name(grid, Ink::ASH, Ink::STONE);
+                self.fallen(grid, Ink::STONE);
                 self.crumble(grid, after, t);
+                if let Some(after) = after.checked_sub(9) {
+                    look::loot(grid, &self.fight.look.loot, after);
+                }
                 if after >= 7 {
                     grid.put(8, 8, '★', blink, Ink::BLACK);
                 }
@@ -242,7 +274,7 @@ impl Stage<'_> {
     fn shatter(&self, grid: &mut Grid, after: usize, t: usize) {
         let pose = self.pose(t);
         if after == 0 {
-            return self.stand(grid, &white(pose), 0, t);
+            return art(grid, &white(pose), corner(pose), self.scope, t);
         }
         let away = after as i32;
         for (x, y, glyph, ink) in self.pieces(pose) {
@@ -288,14 +320,13 @@ impl Stage<'_> {
     fn asleep(&self, t: usize) -> Grid {
         let mut grid = self.empty(t);
         days(&mut grid, &self.fight.turns, 7);
-        self.name(&mut grid, Ink::ASH, Ink::STONE);
+        self.name(&mut grid, Ink::ASH, t);
         let pose = sleeping(&self.foe.poses[0], |ink| ink.clone());
-        self.stand(&mut grid, &pose, 0, t);
-        for one in &self.foe.art {
-            art(&mut grid, one, (0, 0), self.scope, t);
-        }
+        self.stand(&mut grid, &pose, (0, 0), t);
+        self.aura(&mut grid, &pose, t);
         // Beside its head, whatever its width.
-        let beside = corner(&pose).0 + pose.size().0 as i32;
+        let columns = self.pieces(&pose).into_iter().map(|(x, ..)| x + 1);
+        let beside = columns.max().unwrap_or(HEART.0);
         snore(&mut grid, (beside, 6), t);
         for (i, &(glyph, ink)) in self.party.iter().enumerate() {
             let step = super::steps(t, i, 3, i * 5);
@@ -316,6 +347,7 @@ fn corner(pose: &Art) -> (i32, i32) {
 /// A pose all in one light, as at a great blow.
 fn white(pose: &Art) -> Art {
     let mut pose = pose.clone();
+    pose.flicker.clear();
     for mark in pose.rows.iter_mut().flatten() {
         mark.ink = Tint::Ink(Ink::WHITE);
     }
@@ -514,15 +546,16 @@ mod tests {
                 .map(|ink| cell('★', ink, Ink::BLACK))
                 .contains(&grid.get(8, 8))
         };
-        let loot = |grid: &Grid| grid.get(10, 9) == cell('⛨', Ink::BLUE, Ink::BLACK);
         let there =
             |grid: &Grid, who: usize| [11, 12].iter().any(|&y| stands(grid, who, STAND[who], y));
 
         let triumph = end(20, [0, 9, 0, 9, 0, 9, 9]);
-        assert!(star(&triumph) && loot(&triumph) && !foe(&triumph) && counts(&triumph, 0, 36));
+        assert!(star(&triumph) && !foe(&triumph) && counts(&triumph, 0, 36));
         let victory = end(40, [0, 9, 0, 9, 0, 9, 9]);
-        assert!(star(&victory) && !loot(&victory) && !foe(&victory) && counts(&victory, 0, 36));
+        assert!(star(&victory) && !foe(&victory) && counts(&victory, 0, 36));
         assert!(says(&victory, 4, 14, "Won", Ink::GOLD));
+        let is_triumph = |ink| says(&triumph, 2, 14, "Triumph", ink);
+        assert!(is_triumph(Ink::GOLD) || is_triumph(Ink::CREAM));
         for who in 0..3 {
             assert!(there(&triumph, who) && there(&victory, who));
         }
