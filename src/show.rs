@@ -7,13 +7,14 @@ use crate::dig;
 use crate::game;
 use crate::grid::Grid;
 use crate::kinds::list::{self, Items};
-use crate::kinds::{Scene, chart, fight, place, room, title};
+use crate::kinds::rest::Rest;
+use crate::kinds::{Scene, chart, fight, place, rest, room, title};
 use crate::languages::tongues;
 use crate::names::{self, Asked};
 use crate::noise::noise;
 use crate::screen::{Library, Of, Room, shipped};
 use crate::slots::Scope;
-use crate::story::{self, room::Visit};
+use crate::story::{self, fight::Chapter, room::Visit};
 use std::fmt;
 
 /// One screen of a profile. A project is told by its position among those shown, the rest by the
@@ -36,8 +37,13 @@ pub enum Slide {
     },
     List(String),
     Chart,
-    /// The fight with this foe.
+    /// The fight with this foe, which sleeps in a week of rest.
     Fight(String),
+    /// What there is instead of the fight in a week of rest, also for the foe.
+    Rest {
+        rest: Rest,
+        foe: String,
+    },
 }
 
 /// The screens that `names`, which are all of screens there are, ask for in the game of a turn, counted
@@ -69,6 +75,7 @@ pub fn slides(names: &[String], turn: u64, library: &Library, snapshot: &Snapsho
     let entries = asked.iter().filter(takes_one).count();
     let mut next = projects(turn, entries, repos.len()).map(|at| (at, places[at]));
 
+    let chapter = story::fight::chapter(&snapshot.days, &snapshot.collected);
     let mut slides = Vec::new();
     for one in asked {
         match one {
@@ -81,7 +88,15 @@ pub fn slides(names: &[String], turn: u64, library: &Library, snapshot: &Snapsho
             Asked::Fight => {
                 let foes: Vec<&str> = library.foes.keys().map(String::as_str).collect();
                 let foe = foes[story::fight::foe_of(&foes, &snapshot.collected)];
-                slides.push(Slide::Fight(foe.to_owned()));
+                let foe = foe.to_owned();
+                slides.push(match chapter {
+                    Chapter::Rest => {
+                        // One after the other by game, so they change also while nothing else does.
+                        let rest = Rest::ALL[(turn % Rest::ALL.len() as u64) as usize];
+                        Slide::Rest { rest, foe }
+                    }
+                    _ => Slide::Fight(foe),
+                });
             }
             Asked::Foe(foe) => slides.push(Slide::Fight(foe.to_owned())),
             Asked::NextProject => {
@@ -119,6 +134,8 @@ impl fmt::Display for Slide {
             Slide::List(name) => f.write_str(name),
             Slide::Chart => f.write_str("chart"),
             Slide::Fight(foe) => write!(f, "foes/{foe}"),
+            // Its turn says which one, as for a title.
+            Slide::Rest { .. } => f.write_str("fight"),
         }
     }
 }
@@ -225,7 +242,7 @@ fn part(slide: &Slide, scene: Scene, turn: u64, library: &Library) -> Vec<Grid> 
         // Nothing happens there: four seconds are enough to look around.
         Slide::Title(_) | Slide::Place { .. } => (0, 40),
         // A story, from its beginning to its end.
-        Slide::Room { .. } | Slide::Dug { .. } | Slide::Fight(_) => (0, all),
+        Slide::Room { .. } | Slide::Dug { .. } | Slide::Fight(_) | Slide::Rest { .. } => (0, all),
         // The last day, the best one and one more.
         Slide::Chart => (0, 3 * chart::STAY),
         // The next page at each game.
@@ -277,6 +294,10 @@ fn draw(slide: &Slide, config: &Config, library: &Library, snapshot: &Snapshot) 
     let pals = agents::choose(&config.agents, &snapshot.agents);
     let pals = pals.expect("the configuration names no unknown agent");
     let hero = &config.hero;
+    // Two of them go with the hero, as in a room.
+    let friends = &pals[..pals.len().min(2)];
+    let mut party = vec![(hero.glyph, hero.ink)];
+    party.extend(friends.iter().map(|pal| (pal.glyph, pal.ink)));
     let person = Scope {
         snapshot,
         level: snapshot.level(),
@@ -316,8 +337,13 @@ fn draw(slide: &Slide, config: &Config, library: &Library, snapshot: &Snapshot) 
         Slide::Fight(foe) => {
             let foe = library.foes.get(foe)?;
             let fight = library.fights.get(&foe.arena)?;
-            let turns = story::fight::turns(snapshot.week());
-            fight::draw(fight, foe, &turns, &person)
+            let merged: Vec<u32> = friends.iter().map(|pal| pal.merged).collect();
+            let story = story::fight::fight(&snapshot.days, &snapshot.collected, &merged);
+            fight::draw(fight, foe, &story, &party, &person)
+        }
+        Slide::Rest { rest, foe } => {
+            let stage = library.rests.get(rest.name())?;
+            rest::draw(*rest, stage, library.foes.get(foe)?, &party, &person)
         }
     })
 }
@@ -495,6 +521,35 @@ mod tests {
     }
 
     #[test]
+    fn a_week_of_rest_has_another_scene_in_each_game() {
+        let library = library();
+        let mut snapshot = example(&library);
+        let shown = |name: &str, turn, snapshot: &Snapshot| {
+            let slides = slides(&owned(&[name]), turn, &library, snapshot);
+            <[Slide; 1]>::try_from(slides)
+                .unwrap()
+                .into_iter()
+                .next()
+                .unwrap()
+        };
+        let flaky = Slide::Fight("flaky".to_owned());
+        assert_eq!(shown("fight", 0, &snapshot), flaky);
+        snapshot.days.clear();
+        let all = Rest::ALL.len() as u64;
+        for (turn, rest) in (0..).zip(Rest::ALL) {
+            let foe = "flaky".to_owned();
+            let slide = shown("fight", turn, &snapshot);
+            assert_eq!(slide, Slide::Rest { rest, foe });
+            assert_eq!(slide.to_string(), "fight");
+            assert_eq!(slide, shown("fight", turn + all, &snapshot));
+        }
+        // A foe that is named is always there.
+        for name in ["foes/bug", "bug"] {
+            assert_eq!(shown(name, 3, &snapshot), Slide::Fight("bug".to_owned()));
+        }
+    }
+
+    #[test]
     fn a_fight_is_drawn_in_the_arena_of_its_foe() {
         let mut library = library();
         let snapshot = example(&library);
@@ -531,7 +586,8 @@ mod tests {
         let show = &config.pictures[0].show;
         let (_, screens) = play(show, 0, &config, &library, &snapshot).unwrap();
         let slides = slides(show, 0, &library, &snapshot);
-        let (land, room, party, fight, spells, chart) = (40, usize::MAX, 36, 70, 88, 48);
+        let (land, party, spells, chart) = (40, 36, 88, 48);
+        let (room, fight) = (usize::MAX, usize::MAX);
         let lengths = [land, party, land, room, fight, land, room, spells, chart];
         assert_eq!(slides.len(), lengths.len());
         for (nth, (slide, length)) in slides.iter().zip(lengths).enumerate() {
@@ -702,7 +758,7 @@ mod tests {
         (snapshot.stars, snapshot.merged_week) = (0, 0);
         let show = &config.pictures[0].show;
         let (names, screens) = play(show, 0, &config, &library, &snapshot).unwrap();
-        assert_eq!(names, ["title", "foes/flaky", "chart"]);
+        assert_eq!(names, ["title", "fight", "chart"]);
         for frames in screens {
             check(&Scene { frames }, &[]);
         }
@@ -901,7 +957,7 @@ mod tests {
             snapshot.collected = civil_date(20_817 + week * 7);
             let shown = slides(&owned(&["fight"]), 0, &library, &snapshot);
             assert!(draw(&shown[0], &config, &library, &snapshot).is_some());
-            let [Slide::Fight(foe)] = &shown[..] else {
+            let [Slide::Fight(foe) | Slide::Rest { foe, .. }] = &shown[..] else {
                 panic!("{shown:?} is no fight");
             };
             foes.insert(foe.clone());
@@ -1053,6 +1109,24 @@ mod tests {
         fn every_fight_is_light() {
             let foes = Library::load(None).unwrap().foes.into_keys();
             weigh_each(foes.map(|name| format!("foes/{name}")), &filled(99));
+        }
+
+        #[test]
+        #[ignore = "encodes every rest and every chapter, best in release"]
+        fn every_rest_and_every_chapter_is_light() {
+            let mut snapshot = filled(99);
+            let fight = owned(&["fight"]);
+            let last = snapshot.days.len() - 8;
+            for count in [30, 3, 1] {
+                snapshot.days[last..]
+                    .iter_mut()
+                    .for_each(|day| day.count = count);
+                weigh(&fight, 0, &Config::default(), &snapshot, SCREEN);
+            }
+            snapshot.days.clear();
+            for turn in 0..Rest::ALL.len() as u64 {
+                weigh(&fight, turn, &Config::default(), &snapshot, SCREEN);
+            }
         }
 
         #[test]

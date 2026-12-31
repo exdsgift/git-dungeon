@@ -9,6 +9,7 @@ use crate::kinds::{Scene, check};
 use crate::noise::noise;
 use crate::screen::Library;
 use crate::show::play;
+use crate::story::fight::chapter;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::time::Instant;
@@ -30,8 +31,6 @@ struct Person {
     agents: usize,
     /// The contributions of a day, counted from the first of the year.
     count: fn(i64) -> u32,
-    /// Whether two days in a row never have the same game, but for the chart.
-    varies: bool,
 }
 
 fn active() -> Person {
@@ -40,7 +39,6 @@ fn active() -> Person {
         projects: 6,
         agents: 9,
         count: |day| some(day, 0, 40),
-        varies: true,
     }
 }
 
@@ -53,7 +51,6 @@ fn steady() -> Person {
             0 | 6 => 0,
             _ => some(day, 1, 12),
         },
-        varies: true,
     }
 }
 
@@ -66,7 +63,6 @@ fn weekends() -> Person {
             0 | 6 => some(day, 1, 8),
             _ => 0,
         },
-        varies: true,
     }
 }
 
@@ -80,9 +76,6 @@ fn rare() -> Person {
             ..0.125 => some(day, 1, 5),
             _ => 0,
         },
-        // By their rooms alone: two projects are both in every game, in the same order, and all weeks
-        // without a contribution have the same fight.
-        varies: true,
     }
 }
 
@@ -96,7 +89,6 @@ fn pauses() -> Person {
             ..21 => some(day, 0, 15),
             _ => 0,
         },
-        varies: true,
     }
 }
 
@@ -110,7 +102,6 @@ fn new() -> Person {
             0.. => some(day, 0, 6),
             _ => 0,
         },
-        varies: true,
     }
 }
 
@@ -120,18 +111,16 @@ fn huge() -> Person {
         projects: 6,
         agents: 9,
         count: |day| some(day, 2_000, 9_000),
-        varies: true,
     }
 }
 
-/// Nothing at all, so nothing changes but the foe of the week.
+/// Nothing at all: only the rest of the day changes, and the foe of the week.
 fn empty() -> Person {
     Person {
         name: "empty",
         projects: 0,
         agents: 0,
         count: |_| 0,
-        varies: false,
     }
 }
 
@@ -201,7 +190,7 @@ impl Person {
             repos,
             languages,
             agents,
-            merged_week: (day - 6..day).map(self.count).sum::<u32>() / 5,
+            merged_week: (day - 7..day).map(self.count).sum::<u32>() / 5,
             places: BTreeMap::new(),
         }
     }
@@ -235,17 +224,16 @@ impl Person {
         games.collect()
     }
 
-    /// How many of these games are that of the day before, which some people must never see.
-    fn repeats(&self, games: &[Game]) -> usize {
+    /// Fails if one of these games is that of the day before, but for the chart.
+    fn repeats(&self, games: &[Game]) {
         let pairs = games.windows(2);
         let same = pairs.filter(|pair| pair[0].screens == pair[1].screens);
         let same: Vec<&str> = same.map(|pair| pair[1].date.as_str()).collect();
         assert!(
-            !self.varies || same.is_empty(),
+            same.is_empty(),
             "{} sees the game of the day before on {same:?}",
             self.name
         );
-        same.len()
     }
 
     fn some_days(&self) {
@@ -255,16 +243,16 @@ impl Person {
     }
 
     /// Prints how many different games each month has, of how many, and how many different lists of
-    /// screens; then the days with the game of the day before.
+    /// screens.
     fn whole_year(&self) {
         let start = Instant::now();
         let month = |day: &i64| civil_date(first() + day)[..7].to_owned();
         let days: Vec<i64> = (0..DAYS).collect();
-        let (mut told, mut repeats) = (Vec::new(), 0);
+        let mut told = Vec::new();
         for days in days.chunk_by(|a, b| month(a) == month(b)) {
             // From the day before, to compare the first one too.
             let games = self.play((days[0] - 1).max(0)..days[0] + days.len() as i64);
-            repeats += self.repeats(&games);
+            self.repeats(&games);
             let games = &games[games.len() - days.len()..];
             let mut different: Vec<&Game> = Vec::new();
             for game in games {
@@ -277,8 +265,34 @@ impl Person {
             told.push(format!("{games}/{of} ({lists})"));
         }
         let (name, told, time) = (self.name, told.join(" | "), start.elapsed().as_secs());
-        println!("| {name} | {told} | {repeats} repeats | {time} s |");
+        println!("| {name} | {told} | {time} s |");
     }
+}
+
+/// Nothing is drawn, so all of them take a moment.
+#[test]
+fn every_chapter_is_met_in_the_year() {
+    let people = [
+        active(),
+        steady(),
+        weekends(),
+        rare(),
+        pauses(),
+        new(),
+        huge(),
+        empty(),
+    ];
+    let mut met = BTreeMap::new();
+    for person in people {
+        for day in (0..DAYS).step_by(3) {
+            let Snapshot {
+                days, collected, ..
+            } = person.snapshot(day);
+            *met.entry(chapter(&days, &collected)).or_insert(0) += 1;
+        }
+    }
+    println!("{met:?}");
+    assert_eq!(met.len(), 4);
 }
 
 /// Each person has tests of their own, so that cargo plays them side by side.

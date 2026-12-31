@@ -1,68 +1,383 @@
-//! A fight with a foe, seen from the front: each day it is struck, or left in peace.
+//! The week as a fight with a foe, seen from the front: each day the party strikes it, or leaves it in
+//! peace. In a week of rest the foe sleeps.
 
 use super::Scene;
 use super::common::art;
+use crate::font::shape;
 use crate::grid::{Grid, letters};
 use crate::paint;
 use crate::palette::Ink;
-use crate::screen::{Fight, Foe};
+use crate::screen::{Art, Fight as Arena, Foe, Tint};
 use crate::slots::Scope;
-use crate::story::fight::Turn;
+use crate::story::fight::{Chapter, Fight, Turn};
 use std::cmp::Ordering;
 
-/// How many moments a day lasts.
+/// How many moments a day lasts, and the whole week.
 const DAY: usize = 10;
+const WEEK: usize = 7 * DAY;
+
+/// How many moments the end takes. The days without a blow that are left go by meanwhile.
+const END: usize = 26;
+
+/// How many moments the foe sleeps, before it all begins again.
+const SLEEP: usize = 72;
+
+/// The hours of a day: when who strikes is up in the air, when the blow lands, and when somebody
+/// staggers after the foe has answered.
+const UP: std::ops::Range<usize> = 3..7;
+const LANDS: std::ops::Range<usize> = 4..6;
+const ANSWERS: usize = 7;
+const STAGGERS: std::ops::Range<usize> = 8..10;
 
 /// The largest number there is room for.
-const MOST: u32 = 999;
+const MOST: u64 = 999;
 
-/// Draws the fight, day by day.
-pub fn draw(fight: &Fight, foe: &Foe, turns: &[Turn; 7], scope: &Scope) -> Scene {
-    let frames = (0..turns.len() * DAY).map(|t| moment(fight, foe, turns, scope, t));
-    Scene {
-        frames: frames.collect(),
+/// The middle of the foe, where a blow lands.
+const HEART: (i32, i32) = (8, 7);
+
+/// Where each of the party stands: the hero, then the agents.
+const STAND: [i32; 3] = [2, 4, 6];
+const FLOOR: i32 = 12;
+
+/// Draws the fight, day by day, and how it ends. `party` has the glyphs and inks of the hero and of the
+/// agents of the `fight`, in its order.
+pub fn draw(
+    arena: &Arena,
+    foe: &Foe,
+    fight: &Fight,
+    party: &[(char, Ink)],
+    scope: &Scope,
+) -> Scene {
+    let stage = Stage {
+        arena,
+        foe,
+        fight,
+        party,
+        scope,
+    };
+    let frames: Vec<Grid> = match fight.chapter {
+        Chapter::Rest => (0..SLEEP).map(|t| stage.asleep(t)).collect(),
+        _ => {
+            let length = WEEK.max(stage.end() + END);
+            (0..length).map(|t| stage.moment(t)).collect()
+        }
+    };
+    Scene { frames }
+}
+
+struct Stage<'a> {
+    arena: &'a Arena,
+    foe: &'a Foe,
+    fight: &'a Fight,
+    party: &'a [(char, Ink)],
+    scope: &'a Scope<'a>,
+}
+
+impl Stage<'_> {
+    /// When the fight is over: after the blow that took the last of the life, or after the week.
+    fn end(&self) -> usize {
+        let last = self.fight.turns.iter().position(|turn| turn.life == 0);
+        last.map_or(WEEK, |last| (last + 1) * DAY)
+    }
+
+    fn moment(&self, t: usize) -> Grid {
+        let (today, hour) = (t / DAY, t % DAY);
+        let mut grid = self.empty(t);
+        days(&mut grid, &self.fight.turns, today);
+        if let Some(after) = t.checked_sub(self.end()) {
+            self.over(&mut grid, t, after);
+            return grid;
+        }
+        let turn = &self.fight.turns[today];
+        self.name(&mut grid, self.foe.ink, Ink::STONE);
+        self.foe_at(&mut grid, turn, hour, t);
+        for (i, &(glyph, ink)) in self.party.iter().enumerate() {
+            let is_up = turn.striker == Some(i) && UP.contains(&hour);
+            let step = super::steps(t, i, 3, i * 5);
+            let y = FLOOR - i32::from(is_up);
+            paint::creature(&mut grid, STAND[i], y, glyph, ink, step);
+            if turn.staggers == Some(i) {
+                if hour == ANSWERS {
+                    // What the foe throws is halfway.
+                    let x = (HEART.0 + STAND[i]) / 2;
+                    grid.put(x, FLOOR - 2, '•', Ink::PINK, Ink::BLACK);
+                } else if STAGGERS.contains(&hour) {
+                    paint::creature(&mut grid, STAND[i], FLOOR, '✕', Ink::PINK, true);
+                    grid.put(STAND[i], FLOOR + 1, '¨', ink, Ink::BLACK);
+                }
+            }
+        }
+        match turn.blow {
+            0 => word(&mut grid, "Rest", Ink::ASH),
+            _ => word(&mut grid, "Merge", Ink::GOLD),
+        }
+        // A blow lands in the middle of its day.
+        let left = if hour < DAY / 2 {
+            turn.life + u64::from(turn.blow)
+        } else {
+            turn.life
+        };
+        self.numbers(&mut grid, left);
+        grid
+    }
+
+    /// The room, before anybody comes in.
+    fn empty(&self, t: usize) -> Grid {
+        let mut grid = Grid::new();
+        super::common(&mut grid, &self.arena.common, self.scope, t);
+        grid
+    }
+
+    fn name(&self, grid: &mut Grid, ink: Ink, frame: Ink) {
+        paint::border(grid, (6, 1), (9, 3), frame);
+        let width = letters(&self.foe.name).count() as i32;
+        let x = 6 + (9 - width) / 2;
+        grid.say(x, 2, &self.foe.name, ink, Ink::BLACK);
+    }
+
+    /// Below the foe: the life it has left and what it has lost.
+    fn numbers(&self, grid: &mut Grid, left: u64) {
+        let dealt = self.fight.life - left;
+        for (y, sign, number, ink) in [(12, '♡', left, Ink::WINE), (13, '₲', dealt, Ink::BLUE)]
+        {
+            let number = format!("{sign}{:>3}", number.min(MOST));
+            grid.say(10, y, &number, ink, Ink::BLACK);
+        }
+    }
+
+    fn pose(&self, t: usize) -> &Art {
+        &self.foe.poses[t / self.foe.every % self.foe.poses.len()]
+    }
+
+    /// The foe at an hour of a day, and the blow it takes.
+    fn foe_at(&self, grid: &mut Grid, turn: &Turn, hour: usize, t: usize) {
+        let is_hit = turn.blow > 0 && LANDS.contains(&hour);
+        let is_shaken = turn.is_critical && is_hit;
+        match self.pose(t) {
+            pose if is_shaken && hour == LANDS.start => self.stand(grid, &white(pose), 0, t),
+            pose => self.stand(grid, pose, i32::from(is_shaken), t),
+        }
+        for one in &self.foe.art {
+            art(grid, one, (0, 0), self.scope, t);
+        }
+        if turn.is_critical && UP.contains(&hour) {
+            burst(grid, hour - UP.start);
+        }
+        let number = format!("-{}", u64::from(turn.blow).min(MOST));
+        if turn.is_critical && (LANDS.start..LANDS.end + 1).contains(&hour) {
+            grid.say(10, 6, &format!("{number}!"), Ink::WHITE, Ink::BLACK);
+        } else if is_hit {
+            grid.put(HEART.0, HEART.1, '✕', Ink::WHITE, Ink::BLACK);
+            grid.say(10, 6, &number, Ink::GOLD, Ink::BLACK);
+        }
+    }
+
+    /// Draws a pose on the altar, so many cells to the right.
+    fn stand(&self, grid: &mut Grid, pose: &Art, aside: i32, t: usize) {
+        let (left, top) = corner(pose);
+        art(grid, pose, (left + aside, top), self.scope, t);
+    }
+
+    /// What there is so many moments `after` the end of the fight.
+    fn over(&self, grid: &mut Grid, t: usize, after: usize) {
+        let blink = if t % 2 == 0 { Ink::GOLD } else { Ink::CREAM };
+        // Where each of the party is.
+        let place: fn(usize, usize) -> (i32, i32) = match self.fight.chapter {
+            Chapter::Triumph => {
+                self.name(grid, Ink::ASH, Ink::GOLD);
+                self.shatter(grid, after, t);
+                if after >= 5 {
+                    grid.put(8, 8, '★', blink, Ink::BLACK);
+                }
+                let loot = [
+                    (7, '₲', Ink::GOLD),
+                    (9, '₲', Ink::GOLD),
+                    (6, '⚱', Ink::CLAY),
+                    (10, '⛨', Ink::BLUE),
+                ];
+                let there = after.saturating_sub(5) / 2;
+                for (x, glyph, ink) in loot.into_iter().take(there) {
+                    grid.put(x, 9, glyph, ink, Ink::BLACK);
+                }
+                word(grid, "Triumph", blink);
+                |i, after| (STAND[i], FLOOR - i32::from((after / 3 + i) % 2 == 0))
+            }
+            Chapter::Retreat | Chapter::Rest => {
+                self.name(grid, self.foe.ink, Ink::STONE);
+                self.stand(grid, self.pose(t), 0, t);
+                for one in &self.foe.art {
+                    art(grid, one, (0, 0), self.scope, t);
+                }
+                word(grid, "Retreat", Ink::CREAM);
+                |i, after| (STAND[i] - after.saturating_sub(2) as i32 / 3, FLOOR)
+            }
+            Chapter::Victory => {
+                self.name(grid, Ink::ASH, Ink::STONE);
+                self.crumble(grid, after, t);
+                if after >= 7 {
+                    grid.put(8, 8, '★', blink, Ink::BLACK);
+                }
+                word(grid, "Won", Ink::GOLD);
+                // One after the other they jump, once.
+                |i, after| {
+                    let jumps = (8 + 3 * i..11 + 3 * i).contains(&after);
+                    (STAND[i], FLOOR - i32::from(jumps))
+                }
+            }
+        };
+        for (i, &(glyph, ink)) in self.party.iter().enumerate() {
+            let (x, y) = place(i, after);
+            // Behind the wall there is nobody to see.
+            if x >= STAND[0] {
+                let walks = self.fight.chapter == Chapter::Retreat && after >= 5;
+                let step = walks && (after + i) / 2 % 2 == 0;
+                paint::creature(grid, x, y, glyph, ink, step);
+            }
+        }
+        let left = self.fight.turns[6].life;
+        self.numbers(grid, left);
+    }
+
+    /// The foe bursts: first a flash, then its pieces fly away from its middle.
+    fn shatter(&self, grid: &mut Grid, after: usize, t: usize) {
+        let pose = self.pose(t);
+        if after == 0 {
+            return self.stand(grid, &white(pose), 0, t);
+        }
+        let away = after as i32;
+        for (x, y, glyph, ink) in self.pieces(pose) {
+            // The further it is from the middle the faster it goes; what is on it goes up.
+            let x = x + (x - HEART.0) * away + i32::from(x == HEART.0) * (y - 8).signum();
+            let y = y + (y - 9) * away / 2;
+            if away <= 5 && (3..=12).contains(&x) && (4..=9).contains(&y) {
+                let glyph = if away < 3 { glyph } else { '∙' };
+                grid.put(x, y, glyph, ink, Ink::BLACK);
+            }
+        }
+    }
+
+    /// The foe goes grey, then to pieces from its head down.
+    fn crumble(&self, grid: &mut Grid, after: usize, t: usize) {
+        let pose = self.pose(t);
+        let (_, top) = corner(pose);
+        for (x, y, glyph, _) in self.pieces(pose) {
+            let late = paint::chance(5, 0, x, y) * 2.0;
+            let gone = 2.0 + f64::from(y - top) + late;
+            let after = after as f64;
+            if after < gone {
+                grid.put(x, y, glyph, Ink::ASH, Ink::BLACK);
+            } else if after < gone + 1.0 {
+                grid.put(x, y, '∙', Ink::STONE, Ink::BLACK);
+            }
+        }
+    }
+
+    /// The cells of a pose, on the screen.
+    fn pieces(&self, pose: &Art) -> Vec<(i32, i32, char, Ink)> {
+        let (left, top) = corner(pose);
+        let mut pieces = Vec::new();
+        for (y, row) in (top..).zip(&pose.rows) {
+            for (x, mark) in (left..).zip(row).filter(|(_, mark)| mark.glyph != ' ') {
+                pieces.push((x, y, mark.glyph, self.scope.tint(&mark.ink)));
+            }
+        }
+        pieces
+    }
+
+    /// The foe asleep in its room, and the party that lets it be.
+    fn asleep(&self, t: usize) -> Grid {
+        let mut grid = self.empty(t);
+        days(&mut grid, &self.fight.turns, 7);
+        self.name(&mut grid, Ink::ASH, Ink::STONE);
+        let pose = sleeping(&self.foe.poses[0], |ink| ink.clone());
+        self.stand(&mut grid, &pose, 0, t);
+        for one in &self.foe.art {
+            art(&mut grid, one, (0, 0), self.scope, t);
+        }
+        snore(&mut grid, (10, 6), t);
+        for (i, &(glyph, ink)) in self.party.iter().enumerate() {
+            let step = super::steps(t, i, 3, i * 5);
+            paint::creature(&mut grid, STAND[i], FLOOR, glyph, ink, step);
+        }
+        word(&mut grid, "Rest", Ink::CREAM);
+        self.numbers(&mut grid, self.fight.turns[6].life);
+        grid
     }
 }
 
-fn moment(fight: &Fight, foe: &Foe, turns: &[Turn; 7], scope: &Scope, t: usize) -> Grid {
-    let (today, hour) = (t / DAY, t % DAY);
-    let Turn { blow, life } = turns[today];
-    // A blow lands in the middle of its day.
-    let life = if hour < DAY / 2 { life + blow } else { life };
-    let dealt = turns[0].life + turns[0].blow - life;
-
-    let mut grid = Grid::new();
-    super::common(&mut grid, &fight.common, scope, t);
-    days(&mut grid, turns, today);
-    paint::border(&mut grid, (6, 1), (9, 3), Ink::STONE);
-    let width = letters(&foe.name).count() as i32;
-    grid.say(6 + (9 - width) / 2, 2, &foe.name, foe.ink, Ink::BLACK);
-
-    let pose = &foe.poses[t / foe.every % foe.poses.len()];
+/// Where the top left corner of a pose goes, on the altar.
+fn corner(pose: &Art) -> (i32, i32) {
     let (columns, rows) = pose.size();
-    let corner = (8 - columns as i32 / 2, 10 - rows as i32);
-    art(&mut grid, pose, corner, scope, t);
-    for one in &foe.art {
-        art(&mut grid, one, (0, 0), scope, t);
-    }
-    if blow > 0 && (DAY / 2 - 1..=DAY / 2).contains(&hour) {
-        grid.put(8, 7, '✕', Ink::WHITE, Ink::BLACK);
-        let number = format!("-{}", blow.min(MOST));
-        grid.say(10, 6, &number, Ink::GOLD, Ink::BLACK);
-    }
+    (8 - columns as i32 / 2, 10 - rows as i32)
+}
 
-    for (y, word, is_chosen) in [(12, "Merge", blow > 0), (13, "Rest", blow == 0)] {
-        let ink = if is_chosen { Ink::GOLD } else { Ink::ASH };
-        grid.say(3, y, word, ink, Ink::BLACK);
-        if is_chosen {
-            grid.put(2, y, '►', ink, Ink::BLACK);
+/// A pose all in one light, as at a great blow.
+fn white(pose: &Art) -> Art {
+    let mut pose = pose.clone();
+    for mark in pose.rows.iter_mut().flatten() {
+        mark.ink = Tint::Ink(Ink::WHITE);
+    }
+    pose
+}
+
+/// A pose with its eyes closed, in other inks.
+pub fn sleeping(pose: &Art, ink: impl Fn(&Tint) -> Tint) -> Art {
+    let mut pose = pose.clone();
+    for mark in pose.rows.iter_mut().flatten() {
+        mark.ink = ink(&mark.ink);
+        if ['◉', '•'].contains(&mark.glyph) {
+            mark.glyph = '─';
         }
     }
-    for (y, sign, number, ink) in [(12, '♡', life, Ink::WINE), (13, '₲', dealt, Ink::BLUE)] {
-        let number = format!("{sign}{:>3}", number.min(MOST));
-        grid.say(10, y, &number, ink, Ink::BLACK);
+    pose
+}
+
+/// The breath of who sleeps, which goes up from a cell.
+pub fn snore(grid: &mut Grid, (x, y): (i32, i32), t: usize) {
+    let (dx, dy, glyph, ink) = match t % 24 / 6 {
+        0 => (0, 0, 'z', Ink::STONE),
+        1 => (1, -1, 'z', Ink::KHAKI),
+        2 => (0, -2, 'Z', Ink::CREAM),
+        _ => return,
+    };
+    let (x, y) = (x + dx, y + dy);
+    // Over a hill it has the hill behind it.
+    let ground = match grid.get(x, y) {
+        Some(cell) if Some(cell.glyph) == shape('█').map(|shape| shape.index) => cell.ink,
+        _ => Ink::BLACK,
+    };
+    grid.put(x, y, glyph, ink, ground);
+}
+
+/// The great blow of the best day, moment by moment: it grows, and goes out.
+fn burst(grid: &mut Grid, age: usize) {
+    let ((x, y), rays) = (
+        HEART,
+        [('╲', -1, -1), ('╱', 1, -1), ('╱', -1, 1), ('╲', 1, 1)],
+    );
+    let far = age as i32;
+    for (ray, dx, dy) in rays {
+        let (glyph, ink) = match age {
+            1 => ('✕', Ink::GOLD),
+            2 => (ray, Ink::CREAM),
+            3 => ('∙', Ink::GOLD),
+            _ => continue,
+        };
+        // Below there is the altar, which it does not reach.
+        grid.put(x + dx * far, (y + dy * far).min(9), glyph, ink, Ink::BLACK);
+        if age == 2 {
+            grid.put(x + dx, y + dy, '✕', Ink::GOLD, Ink::BLACK);
+        }
     }
-    grid
+    if age == 1 || age == 2 {
+        grid.put(x, y, '✕', Ink::WHITE, Ink::BLACK);
+    }
+}
+
+/// The one word below the party.
+fn word(grid: &mut Grid, word: &str, ink: Ink) {
+    let x = 5 - word.len() as i32 / 2;
+    grid.say(x, 14, word, ink, Ink::BLACK);
 }
 
 /// Draws the days as the seven rooms of a map, with a light in the one of today and a trace in
@@ -86,55 +401,59 @@ fn days(grid: &mut Grid, turns: &[Turn; 7], today: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::{Day, Snapshot};
+    use crate::data::Snapshot;
     use crate::encode::encode;
     use crate::kinds::check;
-    use crate::kinds::tests::{looks, profile, save, says};
+    use crate::kinds::tests::{looks, party, profile, save, says};
     use crate::paint::tests::cell;
     use crate::screen::Library;
-    use crate::story::fight::turns;
+    use crate::story::fight::fight;
+    use crate::story::fight::tests::{TODAY, after};
     use std::fs;
 
     const WEEK: [u32; 7] = [23, 0, 0, 0, 71, 40, 3];
 
-    /// The fight with a foe after these days, the last of them today.
-    fn scene(foe: &str, counts: &[u32]) -> Scene {
+    /// The fight of the hero and so many agents with a foe in these days, after weeks of `typical`
+    /// contributions.
+    fn told(foe: &str, typical: u32, week: [u32; 7], agents: usize) -> (Fight, Scene) {
         let library = Library::load(None).unwrap();
-        let day = |&count: &u32| Day {
-            date: String::new(),
-            weekday: 0,
-            count,
-        };
-        let week: Vec<Day> = counts.iter().map(day).collect();
         let foe = &library.foes[foe];
-        let fight = &library.fights[&foe.arena];
-        draw(fight, foe, &turns(&week), &profile(&Snapshot::example()))
+        let arena = &library.fights[&foe.arena];
+        let fight = fight(&after(typical, week), TODAY, &[4, 9][..agents]);
+        let snapshot = Snapshot::example();
+        let scene = draw(arena, foe, &fight, &party(agents), &profile(&snapshot));
+        (fight, scene)
     }
 
-    /// Whether the numbers beside the menu are these.
+    fn scene(foe: &str, week: &[u32; 7]) -> Scene {
+        told(foe, 0, *week, 2).1
+    }
+
+    /// Whether the numbers beside the party are these.
     fn counts(grid: &Grid, life: u32, dealt: u32) -> bool {
         says(grid, 10, 12, &format!("♡{life:>3}"), Ink::WINE)
             && says(grid, 10, 13, &format!("₲{dealt:>3}"), Ink::BLUE)
     }
 
     fn rests(grid: &Grid) -> bool {
-        says(grid, 2, 12, " ", Ink::BLACK)
-            && says(grid, 3, 12, "Merge", Ink::ASH)
-            && says(grid, 2, 13, "►Rest", Ink::GOLD)
+        says(grid, 3, 14, "Rest", Ink::ASH)
     }
 
     fn strikes(grid: &Grid) -> bool {
-        says(grid, 2, 12, "►Merge", Ink::GOLD)
-            && says(grid, 2, 13, " ", Ink::BLACK)
-            && says(grid, 3, 13, "Rest", Ink::ASH)
+        says(grid, 3, 14, "Merge", Ink::GOLD)
+    }
+
+    /// Whether one of the party stands in a cell.
+    fn stands(grid: &Grid, who: usize, x: i32, y: i32) -> bool {
+        let (glyph, ink) = party(2)[who];
+        grid.get(x, y) == cell(glyph, ink, Ink::BLACK)
     }
 
     #[test]
     fn hits_take_the_whole_life() {
-        let Scene { frames } = scene("bug", &WEEK);
-        assert_eq!(frames.len(), 70);
+        let (fight, Scene { frames }) = told("bug", 0, WEEK, 2);
         let mut dealt = 0;
-        for (t, grid) in frames.iter().enumerate() {
+        for (t, grid) in frames[..70].iter().enumerate() {
             let (blow, hour) = (WEEK[t / 10], t % 10);
             if hour == 5 {
                 dealt += blow;
@@ -148,22 +467,103 @@ mod tests {
                 },
                 "{t}"
             );
-            // The blow is seen as it lands.
+            // The blow is seen as it lands, and that of the best day is larger.
             let lands = blow > 0 && (hour == 4 || hour == 5);
             assert_eq!(says(grid, 8, 7, "✕", Ink::WHITE), lands, "{t}");
+            let is_best = blow == 71 && (4..=6).contains(&hour);
+            assert_eq!(says(grid, 10, 6, "-71!", Ink::WHITE), is_best, "{t}");
             let number = format!("-{blow}");
-            assert_eq!(says(grid, 10, 6, &number, Ink::GOLD), lands, "{t}");
+            let is_said = says(grid, 10, 6, &number, Ink::GOLD);
+            assert_eq!(is_said, lands && blow != 71, "{t}");
+            // Whoever strikes is up in the air, and comes down again.
+            for (who, x) in [(0, 2), (1, 4), (2, 6)] {
+                let is_up = fight.turns[t / 10].striker == Some(who) && (3..7).contains(&hour);
+                assert!(stands(grid, who, x, 12 - i32::from(is_up)), "{t}: {who}");
+            }
         }
         assert!(counts(&frames[0], 137, 0) && counts(&frames[69], 0, 137));
     }
 
     #[test]
-    fn an_idle_week_leaves_the_foe_standing() {
-        for days in [&[0; 7][..], &[]] {
-            let Scene { frames } = scene("bug", days);
-            for (t, grid) in frames.iter().enumerate() {
-                assert!(counts(grid, 1, 0) && rests(grid), "{t}");
+    fn whoever_the_foe_hits_staggers_for_a_moment_and_stands_again() {
+        // Two is less than a seventh of 21.
+        let (fight, Scene { frames }) = told("bug", 21, [9, 0, 2, 5, 5, 0, 5], 2);
+        for (t, grid) in frames[..70].iter().enumerate() {
+            let turn = &fight.turns[t / 10];
+            assert_eq!(turn.staggers.is_some(), t / 10 == 2);
+            for (who, x) in [(0, 2), (1, 4), (2, 6)] {
+                let is_hit = turn.staggers == Some(who) && t % 10 >= 8;
+                let cross = grid.get(x, 12) == cell('✕', Ink::PINK, Ink::BLACK);
+                assert_eq!(cross, is_hit, "{t}: {who}");
             }
+        }
+        let end = frames.last().unwrap();
+        assert!(
+            (0..3).all(|who| stands(end, who, STAND[who], 12) || stands(end, who, STAND[who], 11))
+        );
+    }
+
+    #[test]
+    fn each_chapter_ends_in_its_own_way() {
+        let end = |typical, week| told("bug", typical, week, 2).1.frames.pop().unwrap();
+        let foe = |grid: &Grid| grid.get(8, 9) == cell('▓', Ink::WINE, Ink::BLACK);
+        let star = |grid: &Grid| {
+            [Ink::GOLD, Ink::CREAM]
+                .map(|ink| cell('★', ink, Ink::BLACK))
+                .contains(&grid.get(8, 8))
+        };
+        let loot = |grid: &Grid| grid.get(10, 9) == cell('⛨', Ink::BLUE, Ink::BLACK);
+        let there =
+            |grid: &Grid, who: usize| [11, 12].iter().any(|&y| stands(grid, who, STAND[who], y));
+
+        let triumph = end(20, [0, 9, 0, 9, 0, 9, 9]);
+        assert!(star(&triumph) && loot(&triumph) && !foe(&triumph) && counts(&triumph, 0, 36));
+        let victory = end(40, [0, 9, 0, 9, 0, 9, 9]);
+        assert!(star(&victory) && !loot(&victory) && !foe(&victory) && counts(&victory, 0, 36));
+        assert!(says(&victory, 4, 14, "Won", Ink::GOLD));
+        for who in 0..3 {
+            assert!(there(&triumph, who) && there(&victory, who));
+        }
+        let retreat = end(100, [0, 9, 0, 9, 0, 9, 9]);
+        assert!(!star(&retreat) && foe(&retreat) && counts(&retreat, 4, 36));
+        assert!(says(&retreat, 2, 14, "Retreat", Ink::CREAM));
+        assert!((0..3).all(|who| !there(&retreat, who)));
+        // They were all there when it was decided.
+        let (_, Scene { frames }) = told("bug", 100, [0, 9, 0, 9, 0, 9, 9], 2);
+        assert!((0..3).all(|who| there(&frames[70], who)));
+    }
+
+    #[test]
+    fn the_foe_falls_on_the_last_active_day_while_the_others_go_by() {
+        let (_, Scene { frames }) = told("bug", 0, [5, 5, 0, 0, 0, 0, 0], 2);
+        assert_eq!(frames.len(), 70);
+        assert!(strikes(&frames[19]) && counts(&frames[19], 0, 10));
+        assert!(
+            frames[20..]
+                .iter()
+                .all(|grid| says(grid, 4, 14, "Won", Ink::GOLD))
+        );
+        assert_eq!(frames[45].get(1, 2), cell('🭽', Ink::KHAKI, Ink::TEAL));
+        assert_eq!(
+            told("bug", 0, [0, 0, 0, 0, 0, 5, 0], 2).1.frames.len(),
+            60 + END
+        );
+        assert_eq!(
+            told("bug", 0, [0, 0, 0, 0, 0, 0, 5], 2).1.frames.len(),
+            70 + END
+        );
+    }
+
+    #[test]
+    fn in_a_week_of_rest_the_foe_sleeps() {
+        for week in [[0; 7], [0, 0, 1, 0, 0, 0, 0]] {
+            let (_, Scene { frames }) = told("bug", 100, week, 2);
+            for (t, grid) in frames.iter().enumerate() {
+                assert_eq!(grid.get(8, 7), cell('─', Ink::GOLD, Ink::BLACK), "{t}");
+                assert!(says(grid, 3, 14, "Rest", Ink::CREAM), "{t}");
+                assert!((0..3).all(|who| stands(grid, who, STAND[who], 12)), "{t}");
+            }
+            assert!(says(&frames[0], 10, 6, "z", Ink::STONE));
         }
     }
 
@@ -181,10 +581,6 @@ mod tests {
                 assert_eq!(grid.get(x, y), cell('🭽', Ink::KHAKI, ground), "{t}, {day}");
             }
         }
-        // With fewer days than a week, the last is still today.
-        let Scene { frames } = scene("bug", &[5]);
-        assert!(rests(&frames[59]) && strikes(&frames[60]));
-        assert!(counts(&frames[60], 5, 0) && counts(&frames[69], 0, 5));
     }
 
     #[test]
@@ -317,9 +713,9 @@ mod tests {
                 e,
                 "│  🭈🭆🮎▔▔🮎▔▔🭑🬽  │",
                 "│🭈🭆██▒▒▒▒▒▒██🭑🬽│",
-                "││ Merge │♡114││",
-                "││►Rest  │₲ 23││",
-                "││       │    ││",
+                "││⚇ ⌤ 🕱  │♡114││",
+                "││¨ ˆ ˆ  │₲ 23││",
+                "││ Rest  │    ││",
                 "└──────────────┘",
             ];
             looks(&scene(foe, &WEEK).frames[15], rows);
@@ -450,22 +846,30 @@ mod tests {
     }
 
     #[test]
-    fn every_fight_is_pure_and_fits() {
+    fn every_foe_and_party_is_whole_in_every_chapter() {
         let foes = Library::load(None).unwrap().foes;
+        let mut chapters = std::collections::BTreeSet::new();
         for foe in foes.keys() {
-            for week in [WEEK, [0; 7], [100, 0, 200, 0, 300, 0, 399]] {
-                let scene = scene(foe, &week);
-                assert_eq!(scene.frames.len(), 70);
-                check(&scene, &[]);
+            for typical in [0, 20, 100, 1_000] {
+                for agents in 0..=2 {
+                    let (fight, scene) = told(foe, typical, [5, 0, 1, 9, 0, 14, 6], agents);
+                    chapters.insert(fight.chapter);
+                    check(&scene, &[]);
+                }
             }
         }
-        // Over 999 there is no room for more, neither for the numbers nor for a blow.
+        assert_eq!(chapters.len(), 4, "{chapters:?}");
+    }
+
+    #[test]
+    fn a_number_over_999_has_no_room() {
         let scene = scene("bug", &[1_200, 0, 0, 0, 0, 0, 34]);
         check(&scene, &[]);
         let first = &scene.frames;
         assert!(counts(&first[0], 999, 0) && counts(&first[5], 34, 999));
-        assert!(says(&first[4], 10, 6, "-999", Ink::GOLD));
+        assert!(says(&first[4], 10, 6, "-999!", Ink::WHITE));
         assert!(counts(&first[69], 0, 999));
+        check(&told("bug", 7, [u32::MAX; 7], 2).1, &[]);
     }
 
     /// The days are the invented ones of the tests; the numbers on the approved screens are others.
