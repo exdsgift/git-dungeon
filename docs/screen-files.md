@@ -414,7 +414,7 @@ A foe comes in variants, and its file has nothing to say about it. In two games 
 colour becomes another one, but for white and the darkest; its name takes the light one; and it has something more:
 a crown, horns, wings, a scar, a shadow, a flame, arms or little ones. That takes the row above the pose and a column on each
 side, over the `[[art]]` that is there. The [streak](configuration.md#how-a-fight-looks) lights an aura around all of it,
-in rows 4 to 9 and columns 4 to 11, over what is dark there; a blow puts it out for a moment.
+in rows 4 to 9 and columns 5 to 11, over what is dark there; a blow puts it out for a moment.
 
 The program draws the rest of the fight. In a week of rest the foe sleeps in its first pose, and its eyes, `◉`
 and `•`, are closed:

@@ -45,8 +45,9 @@ const PLACES: [i32; 3] = [10, 6, 8];
 const FALLS: usize = 2;
 const APART: usize = 3;
 
-/// Where an aura may be: between the pillars of the shipped arena, below its ceiling.
-const COLUMNS: RangeInclusive<i32> = 4..=11;
+/// Where an aura may be: as far on each side of the foe, within the pillars of the shipped arena and below its
+/// ceiling.
+const COLUMNS: RangeInclusive<i32> = 5..=11;
 const CEILING: i32 = 4;
 
 /// How many moments a gleam of the strongest aura lasts. Each makes the picture heavier, as all of it changes.
@@ -711,7 +712,7 @@ mod tests {
                     let lit = all.filter(|&(x, y)| grid.get(x, y) != Grid::new().get(x, y));
                     let lit: Vec<(i32, i32)> = lit.collect();
                     for (x, y) in &lit {
-                        assert!((4..=11).contains(x) && (4..=9).contains(y), "{x}, {y}");
+                        assert!((5..=11).contains(x) && (4..=9).contains(y), "{x}, {y}");
                         assert!(!cells.contains(&(*x, *y)), "{}: {x}, {y}", foe.name);
                     }
                     lit.len()
