@@ -10,6 +10,7 @@ mod agents;
 mod collect;
 mod config;
 mod data;
+mod dig;
 mod encode;
 mod font;
 mod game;

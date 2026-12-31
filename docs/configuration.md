@@ -113,8 +113,18 @@ the fewest of your projects have, and keeps it from then on, even if it leaves t
 each one has is written under `places` in `dungeon.json`, beside the picture on the `dungeon` branch: if you
 delete the branch, the places are given out again.
 
-The room of a project is the one with the name of its place. A place of yours without a room borrows a
-shipped one, always the same for that project.
+## How a project gets its room
+
+The place stays, and the room inside changes. In each game each project has a new one, made for that person,
+project, day and turn: the same data and turn always give the same room. About one room in seven is one of
+the six shipped ones instead: each project has its own turns for them, so a game may well show none.
+
+If your folder has a room with the name of the place, such as `dungeon/rooms/tower.toml`, the projects of
+that place always have that one. To see the room of a file, name it: `rooms/tower`. For a place of yours
+without a room, `rooms/NAME` borrows a shipped one, always the same for that project.
+
+What the program prints, and the summary of a run, name the screens of each picture. A new room is only `room`
+there: it has no file to ask for.
 
 ## In the workflow
 
@@ -163,7 +173,7 @@ git-dungeon --example --screen tower --output-dir out
 | `LOGIN`            | The account to read. It comes first; without it the program draws again what it read last, and also when GitHub cannot be read, with a warning |
 | `--output-dir DIR` | The folder that receives the pictures and `dungeon.json`. Always needed                                    |
 | `--turn N`         | Which game to play, counted from 0, the default                                                            |
-| `--screen NAME`    | One screen alone, by any name that `show` takes: `title`, `party`, `tower`, `rooms/tower`, `bug`. Only `project` is two: its place, then its room |
+| `--screen NAME`    | One screen alone, by any name that `show` takes: `title`, `party`, `tower`, `rooms/tower`, `bug`. Only `project` is two: its place, then its room. With `room`, `--turn` says which one |
 | `--example`        | An invented profile instead of yours                                                                       |
 | `--config FILE`    | The configuration, if it is not `dungeon.toml`                                                             |
 | `--screens FOLDER` | Your own screens, if they are not in `dungeon`                                                             |

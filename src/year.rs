@@ -80,9 +80,9 @@ fn rare() -> Person {
             ..0.125 => some(day, 1, 5),
             _ => 0,
         },
-        // Not yet. Two projects are both in every game, in the same order, and all weeks without a
-        // contribution have the same fight: 78 days of the 366 repeat the day before.
-        varies: false,
+        // By their rooms alone: two projects are both in every game, in the same order, and all weeks
+        // without a contribution have the same fight.
+        varies: true,
     }
 }
 

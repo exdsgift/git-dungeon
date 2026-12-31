@@ -71,6 +71,7 @@ impl Ink {
     pub const STONE: Ink = Ink(9);
     pub const CLAY: Ink = Ink(10);
     pub const KHAKI: Ink = Ink(11);
+    pub const MAUVE: Ink = Ink(12);
     pub const WOOD: Ink = Ink(13);
     pub const WINE: Ink = Ink(14);
     pub const PINK: Ink = Ink(15);

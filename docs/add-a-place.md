@@ -229,8 +229,8 @@ Each run draws a new game with the next two projects, so the harbour shows when 
 comes. To see it at every run, and nothing else, write `show = ["places/harbour"]` in the same file,
 above `[places]`.
 
-Each project also has a room, the one with the name of its place. There is none for the harbour, so it
-borrows a shipped one. You can [draw it](screen-files.md#rooms) too, in `dungeon/rooms/harbour.toml`.
+Each project also has a room, a new one in each game. For the harbour to have always the same, you can
+[draw it](screen-files.md#rooms) too, in `dungeon/rooms/harbour.toml`.
 
 ## When something is wrong
 

@@ -137,7 +137,9 @@ Woods and water are scenery. The rest stands for something real.
 
 ## Places
 
-Every project gets one of these, and keeps it. You see it from above, then the party goes in.
+Every project gets one of these, and keeps it. You see it from above, then the party goes in. The room
+inside is a new one each time: a hall, a cave or twin chambers, a library, a crypt or a garden, with a
+chest to find.
 
 <table>
   <tr>
