@@ -1157,8 +1157,10 @@ mod tests {
         fn every_fight_is_light() {
             let foes = Library::load(None).unwrap().foes.into_keys();
             weigh_each(foes.map(|name| format!("foes/{name}")), &filled(99));
-            // The largest one in some of its looks, with the strongest aura.
+            // The largest one in some of its looks, with the strongest aura, up to a triumph and its loot.
             let mut long = filled(99);
+            let last = long.days.len() - 8;
+            long.days[last..].iter_mut().for_each(|day| day.count = 99);
             let mut come = long.come();
             come.streak = 365;
             long.progress = Some(come);

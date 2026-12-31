@@ -181,6 +181,10 @@ impl Stage<'_> {
             pose if manner == Some(Manner::Flares) => self.stand(grid, &white(pose), (0, 0), t),
             pose => self.stand(grid, pose, look::thrown(manner, age), t),
         }
+        // A blow puts the aura out for a moment, so that all of it is seen, and its number.
+        if !is_hit && !(turn.is_critical && UP.contains(&hour)) {
+            self.aura(grid, t);
+        }
         if manner == Some(Manner::Sheds) {
             look::sheds(grid, HEART, self.foe.ink, age);
         }
@@ -196,16 +200,19 @@ impl Stage<'_> {
         }
     }
 
-    /// Draws a pose on the altar, so many cells to the right and down, with what the foe brings and in its
-    /// aura.
+    /// Draws a pose on the altar, so many cells to the right and down, with what the foe brings.
     fn stand(&self, grid: &mut Grid, pose: &Art, (right, down): (i32, i32), t: usize) {
         let (left, top) = corner(pose);
         art(grid, pose, (left + right, top + down), self.scope, t);
         for one in &self.foe.art {
             art(grid, one, (0, 0), self.scope, t);
         }
-        let cells = self.pieces(pose).into_iter();
-        let cells = cells.map(|(x, y, ..)| (x + right, y + down)).collect();
+    }
+
+    /// The aura of the foe that stands on the altar.
+    fn aura(&self, grid: &mut Grid, t: usize) {
+        let cells = self.pieces(self.pose(t)).into_iter();
+        let cells = cells.map(|(x, y, ..)| (x, y)).collect();
         look::aura(grid, &cells, self.fight.look.might, t);
     }
 
@@ -217,11 +224,11 @@ impl Stage<'_> {
             Chapter::Triumph => {
                 self.fallen(grid, Ink::GOLD);
                 self.shatter(grid, after, t);
-                if after >= 5 {
-                    grid.put(8, 8, '★', blink, Ink::BLACK);
-                }
                 if let Some(after) = after.checked_sub(7) {
                     look::loot(grid, &self.fight.look.loot, after);
+                }
+                if after >= 5 {
+                    grid.put(8, 8, '★', blink, Ink::BLACK);
                 }
                 word(grid, "Triumph", blink);
                 |i, after| (STAND[i], FLOOR - i32::from((after / 3 + i) % 2 == 0))
@@ -229,17 +236,18 @@ impl Stage<'_> {
             Chapter::Retreat | Chapter::Rest => {
                 self.name(grid, self.foe.ink, t);
                 self.stand(grid, self.pose(t), (0, 0), t);
+                self.aura(grid, t);
                 word(grid, "Retreat", Ink::CREAM);
                 |i, after| (STAND[i] - after.saturating_sub(2) as i32 / 3, FLOOR)
             }
             Chapter::Victory => {
                 self.fallen(grid, Ink::STONE);
                 self.crumble(grid, after, t);
-                if after >= 7 {
-                    grid.put(8, 8, '★', blink, Ink::BLACK);
-                }
                 if let Some(after) = after.checked_sub(9) {
                     look::loot(grid, &self.fight.look.loot, after);
+                }
+                if after >= 7 {
+                    grid.put(8, 8, '★', blink, Ink::BLACK);
                 }
                 word(grid, "Won", Ink::GOLD);
                 // One after the other they jump, once.
@@ -315,6 +323,7 @@ impl Stage<'_> {
         self.name(&mut grid, Ink::ASH, t);
         let pose = sleeping(&self.foe.poses[0], |ink| ink.clone());
         self.stand(&mut grid, &pose, (0, 0), t);
+        self.aura(&mut grid, t);
         // Beside its head, whatever its width.
         let beside = corner(&pose).0 + pose.size().0 as i32;
         snore(&mut grid, (beside, 6), t);

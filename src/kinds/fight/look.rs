@@ -20,26 +20,18 @@ const COLOURS: [[Ink; 3]; 7] = [
     [Ink::BLUE, Ink::INDIGO, Ink::INDIGO],
 ];
 
-/// The pieces of loot. The common ones are dull.
-const COMMONS: [(char, Ink); COMMON] = [
-    ('₲', Ink::WOOD),
-    ('⚱', Ink::CLAY),
-    ('⊶', Ink::KHAKI),
-    ('⩌', Ink::WOOD),
-    ('⸙', Ink::MOSS),
-    ('⩀', Ink::CLAY),
-    ('⛼', Ink::WOOD),
-    ('⊔', Ink::KHAKI),
-];
+/// The pieces of loot. The common ones are the colour of bone, the rare ones have those of gems, and the
+/// legendary ones are of gold.
+const COMMONS: [char; COMMON] = ['₲', '⚱', '⊶', '⩌', '⸙', '⩀', '⛼', '⊔'];
 const RARES: [(char, Ink); RARE] = [
-    ('⛨', Ink::BLUE),
-    ('†', Ink::ICE),
+    ('⛨', Ink::ICE),
+    ('†', Ink::GREEN),
     ('♦', Ink::PINK),
-    ('☥', Ink::GREEN),
+    ('☥', Ink::VIOLET),
     ('⛑', Ink::VIOLET),
-    ('⊙', Ink::GREEN),
-    ('∿', Ink::ICE),
-    ('♪', Ink::VIOLET),
+    ('♣', Ink::GREEN),
+    ('♠', Ink::ICE),
+    ('♫', Ink::PINK),
 ];
 const LEGENDS: [char; LEGENDARY] = ['♖', '⚷', '♥', '◉'];
 
@@ -48,9 +40,16 @@ const LEGENDS: [char; LEGENDARY] = ['♖', '⚷', '♥', '◉'];
 const ALTAR: i32 = 9;
 const PLACES: [i32; 3] = [10, 6, 8];
 
+/// How many moments a piece falls, and how many the next one comes after.
+const FALLS: usize = 2;
+const APART: usize = 3;
+
 /// Where an aura may be: between the pillars of the shipped arena, below its ceiling.
 const COLUMNS: RangeInclusive<i32> = 4..=12;
 const CEILING: i32 = 4;
+
+/// How many moments a gleam of the strongest aura lasts. Each makes the picture heavier, as all of it changes.
+const GLEAM: usize = 10;
 
 /// The inks of what stands in the dark of a room.
 const DARK: [Ink; 7] = [
@@ -240,6 +239,11 @@ pub fn sheds(grid: &mut Grid, (x, y): (i32, i32), ink: Ink, age: usize) {
     }
 }
 
+/// The gold of what shines, one gleam after the other.
+fn shine(gleam: usize) -> Ink {
+    [Ink::GOLD, Ink::CREAM][gleam % 2]
+}
+
 /// The aura of so much might round the cells of a foe: sparks that go up along it, and from the second on
 /// rays, more and more of them. It covers what is dark in the room, and nothing that shines.
 pub fn aura(grid: &mut Grid, foe: &Cells, might: usize, t: usize) {
@@ -248,7 +252,7 @@ pub fn aura(grid: &mut Grid, foe: &Cells, might: usize, t: usize) {
         return;
     };
     let top = foe.iter().map(|&(_, y)| y).min().unwrap_or(ALTAR);
-    let shine = [Ink::GOLD, Ink::CREAM][t / 3 % 2];
+    let shine = shine(t / GLEAM);
     let ink = [Ink::BLACK, Ink::WOOD, Ink::ICE, Ink::GOLD, shine][might];
 
     let mut light = |x, y, glyph| {
@@ -263,10 +267,8 @@ pub fn aura(grid: &mut Grid, foe: &Cells, might: usize, t: usize) {
     let sides = (top - 1..=ALTAR).flat_map(|y| [(left - 1, y), (right + 1, y)]);
     let over = (left..=right).map(|x| (x, top - 1));
     for (x, y) in sides.chain(over) {
-        let chance = paint::chance(9, 0, x, (y + t as i32 / 3) % 16);
-        // A foe that leaps or reels is near the edge.
-        let is_inside = COLUMNS.contains(&x) && y >= CEILING;
-        if is_inside && chance < [0., 0.3, 0.35, 0.4, 0.6][might] {
+        let chance = paint::chance(9, 0, x, (y + t as i32 / 5) % 16);
+        if chance < [0., 0.3, 0.35, 0.4, 0.6][might] {
             let spark = if chance < 0.15 { '•' } else { '∙' };
             light(x, y, spark);
         }
@@ -294,7 +296,7 @@ pub fn aura(grid: &mut Grid, foe: &Cells, might: usize, t: usize) {
 
 /// The box round the name of a foe of so much might: bronze, silver, gold, and gold that shines.
 pub fn frame(grid: &mut Grid, might: usize, t: usize) {
-    let shine = [Ink::GOLD, Ink::CREAM][t / 3 % 2];
+    let shine = shine(t / GLEAM);
     let ink = [Ink::STONE, Ink::WOOD, Ink::ICE, Ink::GOLD, shine][might];
     paint::border(grid, (6, 1), (9, 3), ink);
     if might == 4 {
@@ -304,27 +306,39 @@ pub fn frame(grid: &mut Grid, might: usize, t: usize) {
     }
 }
 
-/// The loot on the altar, so many moments after its first piece: common ones lie there, rare ones
-/// twinkle, and a legendary one shines.
+/// The loot on the altar, so many moments after its first piece. Each falls there and lands with a glint. Then
+/// a common one just lies, a rare one lights the altar below it, and a legendary one has rays too.
 pub fn loot(grid: &mut Grid, loot: &[Loot], after: usize) {
     for (nth, (&piece, x)) in loot.iter().zip(PLACES).enumerate() {
-        let Some(age) = after.checked_sub(nth * 2) else {
+        let Some(age) = after.checked_sub(nth * APART) else {
             return;
         };
+        let shine = shine(age / 4);
         let (glyph, ink) = match piece {
-            Loot::Common(one) => COMMONS[one],
-            Loot::Rare(one) if age / 2 % 4 == 3 => (RARES[one].0, Ink::WHITE),
+            Loot::Common(one) => (COMMONS[one], Ink::CREAM),
             Loot::Rare(one) => RARES[one],
-            Loot::Legendary(one) => {
-                let ink = [Ink::GOLD, Ink::CREAM][age / 2 % 2];
-                let rays = [('╲', -1), ('│', 0), ('╱', 1)];
-                for (ray, dx) in rays {
-                    grid.put(x + dx, ALTAR - 1, ray, ink, Ink::BLACK);
-                }
-                (LEGENDS[one], ink)
-            }
+            Loot::Legendary(one) => (LEGENDS[one], shine),
         };
-        grid.put(x, ALTAR, glyph, ink, Ink::BLACK);
+        let Some(landed) = age.checked_sub(FALLS) else {
+            grid.put(x, ALTAR - (FALLS - age) as i32, glyph, ink, Ink::BLACK);
+            continue;
+        };
+        let glints = landed < 2;
+        let now = if glints { Ink::WHITE } else { ink };
+        grid.put(x, ALTAR, glyph, now, Ink::BLACK);
+        if glints {
+            for x in [x - 1, x + 1] {
+                grid.put(x, ALTAR, ['✕', '∙'][landed], Ink::WHITE, Ink::BLACK);
+            }
+        }
+        if !matches!(piece, Loot::Common(_)) {
+            grid.put(x, ALTAR + 1, '─', now, Ink::BLACK);
+        }
+        if matches!(piece, Loot::Legendary(_)) && !glints {
+            for (ray, x) in [('╲', x - 1), ('│', x), ('╱', x + 1)] {
+                grid.put(x, ALTAR - 1, ray, ink, Ink::BLACK);
+            }
+        }
     }
 }
 
@@ -552,51 +566,76 @@ mod tests {
 
     #[test]
     fn a_piece_of_loot_shows_how_rare_it_is() {
-        let shows = |piece: Loot| -> Vec<Grid> {
-            let moments = (0..16).map(|after| {
-                let mut grid = Grid::new();
-                loot(&mut grid, &[piece], after);
-                grid
-            });
-            moments.collect()
+        let at = |piece: Loot, after| {
+            let mut grid = Grid::new();
+            loot(&mut grid, &[piece], after);
+            [7, 8, 9, 10].map(|y| grid.get(10, y).unwrap())
         };
+        let is = |cell: Cell, c| cell.glyph == shape(c).unwrap().index;
         let mut glyphs = BTreeSet::new();
-        let mut inks = |piece: Loot| -> BTreeSet<Ink> {
-            let cells = shows(piece)
-                .into_iter()
-                .map(|grid| grid.get(10, 9).unwrap());
-            let cells: Vec<_> = cells.collect();
-            assert!(glyphs.insert(cells[0].glyph), "{piece:?} is there twice");
-            cells.into_iter().map(|cell| cell.ink).collect()
+        let mut look = |piece: Loot| {
+            // It falls, lands with a glint and lies there.
+            let [first, ..] = at(piece, 0);
+            let [_, second, ..] = at(piece, 1);
+            let [_, _, landed, _] = at(piece, 2);
+            assert!(
+                [second.glyph, landed.glyph] == [first.glyph; 2],
+                "{piece:?}"
+            );
+            assert_eq!(landed.ink, Ink::WHITE);
+            assert!(glyphs.insert(landed.glyph), "{piece:?} is there twice");
+            // Whether the altar is lit and there are rays, always the same, and the inks it goes through.
+            let mut signs = BTreeSet::new();
+            let mut inks = BTreeSet::new();
+            for after in 4..20 {
+                let [_, above, lies, below] = at(piece, after);
+                signs.insert((!is(below, ' '), is(above, '│')));
+                inks.insert(lies.ink);
+            }
+            assert_eq!(signs.len(), 1, "{piece:?}");
+            (signs.pop_first().unwrap(), inks)
         };
-        let commons: Vec<_> = (0..COMMON).map(|one| inks(Loot::Common(one))).collect();
-        let rares: Vec<_> = (0..RARE).map(|one| inks(Loot::Rare(one))).collect();
-        let legends: Vec<_> = (0..LEGENDARY)
-            .map(|one| inks(Loot::Legendary(one)))
-            .collect();
-        assert!(commons.iter().all(|inks| inks.len() == 1), "they lie there");
-        assert!(
-            rares.iter().all(|inks| inks.contains(&Ink::WHITE)),
-            "they twinkle"
-        );
-        assert!(
-            commons
-                .iter()
-                .all(|one| rares.iter().all(|rare| rare.is_disjoint(one)))
-        );
-        assert!(
-            legends
-                .iter()
-                .all(|inks| *inks == [Ink::GOLD, Ink::CREAM].into())
-        );
-        let has_rays = |piece| {
-            shows(piece)
-                .iter()
-                .all(|grid| grid.get(10, 8).unwrap().glyph == shape('│').unwrap().index)
-        };
-        assert!((0..LEGENDARY).all(|one| has_rays(Loot::Legendary(one))));
-        assert!(!has_rays(Loot::Rare(0)) && !has_rays(Loot::Common(0)));
+        let commons: Vec<_> = (0..COMMON).map(|one| look(Loot::Common(one))).collect();
+        let rares: Vec<_> = (0..RARE).map(|one| look(Loot::Rare(one))).collect();
+        let legends = (0..LEGENDARY).map(|one| look(Loot::Legendary(one)));
+        assert!(commons.iter().all(|(signs, _)| *signs == (false, false)));
+        assert!(rares.iter().all(|(signs, _)| *signs == (true, false)));
+        for (signs, inks) in legends {
+            assert_eq!(signs, (true, true));
+            assert_eq!(inks, [Ink::GOLD, Ink::CREAM].into());
+        }
+        let apart = |rare: &BTreeSet<Ink>| commons.iter().all(|(_, one)| one.is_disjoint(rare));
+        assert!(rares.iter().all(|(_, inks)| inks.len() == 1 && apart(inks)));
         // None is taken for a missing glyph.
         assert!(!glyphs.contains(&shape('?').unwrap().index));
+    }
+
+    #[test]
+    fn a_blow_puts_the_aura_out_until_its_number_is_gone() {
+        for foe in foes() {
+            for more in Trait::ALL {
+                let variant = Some(Variant {
+                    coat: 2,
+                    more,
+                    manner: Manner::Sheds,
+                });
+                let look = |might| Look {
+                    variant,
+                    might,
+                    loot: Vec::new(),
+                };
+                let (told, bare) = drawn(&foe, 100, look(0));
+                let bright = drawn(&foe, 100, look(4)).1;
+                for (t, (grid, bare)) in bright.frames.iter().zip(&bare.frames).take(70).enumerate()
+                {
+                    let (turn, hour) = (&told.turns[t / 10], t % 10);
+                    let is_blow = turn.blow > 0 && [4, 5].contains(&hour)
+                        || turn.is_critical && (3..7).contains(&hour);
+                    let mut room = (0..16).flat_map(|x| (4..16).map(move |y| (x, y)));
+                    let is_out = room.all(|(x, y)| grid.get(x, y) == bare.get(x, y));
+                    assert_eq!(is_out, is_blow, "{}, {more:?}, {t}", foe.name);
+                }
+            }
+        }
     }
 }
