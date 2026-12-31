@@ -68,11 +68,29 @@ runs:
         fi
         install_dir="$RUNNER_TEMP/git-dungeon"
         mkdir -p "$install_dir"
-        if ! gh release download "v$version" --repo "$repository" --dir "$install_dir" \
-            --pattern "$archive" --pattern "$archive.sigstore.json"; then
-          echo "release v$version has no asset $archive; reference the Action at a release tag" >&2
-          exit 1
-        fi
+        # Up to three tries, as a passing trouble must not cost the day's picture. The
+        # numbers are the seconds before the next one; --clobber is for half a file.
+        for wait in 5 15 0; do
+          code=0
+          said=$(gh release download "v$version" --repo "$repository" --dir "$install_dir" --clobber \
+            --pattern "$archive" --pattern "$archive.sigstore.json" 2>&1) || code=$?
+          if [ "$code" = 0 ]; then break; fi
+          echo "$said" >&2
+          case "$code $said" in
+            *"release not found"* | *"no assets match"*)
+              echo "release v$version has no asset $archive; reference the Action at a release tag" >&2
+              exit 1
+              ;;
+            # No token (4), no gh (127), a refusal or a rate limit: waiting does not help.
+            "4 "* | "127 "* | *"HTTP 4"* | *"status code: 4"* | *"rate limit"*) wait=0 ;;
+          esac
+          if [ "$wait" = 0 ]; then
+            echo "could not download $archive of release v$version" >&2
+            exit 1
+          fi
+          echo "the download failed; trying again in $wait s" >&2
+          sleep "$wait"
+        done
         cd "$install_dir"
         # The attestation proves this repository's release workflow built the
         # archive from the version's tag on a GitHub-hosted runner, and that the
@@ -118,4 +136,34 @@ runs:
         # The report has a line for each one drawn; the folder may hold older ones.
         if ! grep -q '^- `' <<< "$report"; then
           echo "::warning title=git-dungeon drew no picture::The public profile of $DUNGEON_LOGIN has no data for the screens asked for. Add title to show in dungeon.toml; that one can always be drawn"
+        fi
+    # GitHub turns off the scheduled workflows of a public repository after 60 days
+    # without activity. This runs after a failure too, which may last for weeks, and
+    # never fails the job itself.
+    - name: Keep the daily runs of this workflow on
+      if: ${{ !cancelled() }}
+      shell: bash
+      env:
+        # The permission is one of the workflow's own token, whatever token reads the profile.
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        # OWNER/REPOSITORY/.github/workflows/FILE@refs/heads/BRANCH
+        file=${GITHUB_WORKFLOW_REF%@refs/*}
+        file=${file##*/}
+        workflow="repos/$GITHUB_REPOSITORY/actions/workflows/$file"
+        # Whoever turned it off during this run wants it off. An unknown state is no reason to stop.
+        state=$(gh api "$workflow" --jq .state 2> /dev/null) || state=unknown
+        if [ "$state" = disabled_manually ]; then
+          echo "$file was turned off by hand; it stays off"
+          exit 0
+        fi
+        if ! said=$(gh api --method PUT "$workflow/enable" 2>&1); then
+          echo "$said"
+          why="GitHub did not take the request; the next run tries again"
+          case "$said" in
+            # Also a 403, but not for want of a permission.
+            *"rate limit"*) ;;
+            *"HTTP 403"*) why="Add actions: write under permissions in $file, as the example workflow of git-dungeon has it" ;;
+          esac
+          echo "::notice title=git-dungeon could not keep its daily runs on::$why. GitHub turns off scheduled workflows after 60 days without activity in a repository"
         fi
