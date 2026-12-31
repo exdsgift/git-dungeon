@@ -151,7 +151,7 @@ where nothing else is.
 **Weather.** Half of the games are clear. In the others there is rain, snow, fog or night over the places, the same
 for the whole game. Snow is likelier from December to February. Where there is
 [something new](#what-is-new-since-the-last-game) a room has no encounter, and a game with a new
-place, a new floor or a best day is clear.
+place, a new floor, a best day or a milestone of the streak is clear.
 
 Whatever you ask for by the name of its file, as `places/tower` or `rooms/tower`, is plain, without weather,
 encounter or news. So is all that `--screen` shows, `place` and `room` too: whoever draws a place sees what they drew.

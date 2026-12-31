@@ -331,8 +331,10 @@ pub fn play(
     if !config.is_plain {
         let busy = (0..slides.len()).filter(|&nth| !news[nth].is_empty());
         // These move much of the screen, and with the weather they would weigh too much.
-        let is_great =
-            |one: &News| matches!(one, News::Project(_) | News::Floor { .. } | News::BestDay);
+        let is_great = |one: &News| {
+            use News::{BestDay, Floor, Project, Streak};
+            matches!(one, BestDay | Project(_) | Streak(_) | Floor { .. })
+        };
         let is_clear = told.news.iter().any(is_great);
         surprise(
             &mut slides,
@@ -1703,7 +1705,8 @@ mod tests {
         // At some turn there is weather, which a star leaves and a new floor does not.
         let star = ("projects/octo-hero~1lantern/stars", serde_json::json!(1));
         let floor = ("floor", serde_json::json!(39));
-        let show = owned(&["place", "room", "room"]);
+        let streak = ("streak", serde_json::json!(99));
+        let show = owned(&["place", "room", "room", "party"]);
         let place = |news: &[(&str, serde_json::Value)], turn| {
             let snapshot = with_news(&library, news);
             play(&show, turn, &Config::default(), &library, &snapshot)
@@ -1717,7 +1720,7 @@ mod tests {
                 .count()
         };
         assert_eq!(turns(&[star]), 0);
-        assert!(turns(&[floor]) > 2);
+        assert!(turns(&[floor]) > 2 && turns(&[streak]) > 2);
     }
 
     #[test]
@@ -2024,7 +2027,7 @@ mod tests {
         /// The usual game with the heaviest of all that chance may bring, and the largest foe burst by a
         /// whole year of streak.
         #[test]
-        #[ignore = "encodes seven games, best in release"]
+        #[ignore = "encodes eleven games, best in release"]
         fn the_heaviest_games_are_light() {
             let config = Config::default();
             let library = Library::load(None).unwrap();
@@ -2041,15 +2044,23 @@ mod tests {
             snapshot.days[last + 6].count = 31;
             // The great ones have a clear sky. The snapshot is on the first floor of a zone.
             let floor = || News::Floor { from: 40 };
+            let level = || News::Level { from: 1 };
             let clear = [
                 [News::Project(0), floor()],
                 [News::BestDay, floor()],
                 [News::BestDay, News::Project(0)],
+                [News::Streak(365), News::Star(0)],
+                [News::Streak(365), level()],
             ];
             let skies = SKIES.map(|sky| (sky, [News::Issue(0), News::Star(0)]));
-            let games = skies
-                .into_iter()
-                .chain(clear.map(|two| (Weather::Clear, two)));
+            // The heaviest two that leave the weather as it is. This agent is on the page of the turn.
+            let rise = || News::AgentLevel {
+                agent: "cursor".to_owned(),
+                from: 1,
+            };
+            let pair = [Weather::Fog, Weather::Rain].map(|sky| (sky, [rise(), News::Star(0)]));
+            let games = skies.into_iter().chain(pair);
+            let games = games.chain(clear.map(|two| (Weather::Clear, two)));
             for (sky, two) in games {
                 let mut slides = slides(show, 1, &library, &snapshot);
                 let mut places = ["arena", "ruins"].into_iter();
@@ -2072,7 +2083,11 @@ mod tests {
                     let nth = slides.iter().position(|(slide, _)| match one {
                         News::Project(_) => matches!(slide, Slide::Place { .. }),
                         News::BestDay => matches!(slide, Slide::Fight(_)),
-                        _ => room_in(slide, &library).is_some(),
+                        News::Star(_) | News::Issue(_) | News::Floor { .. } => {
+                            room_in(slide, &library).is_some()
+                        }
+                        // Those of the party.
+                        _ => matches!(slide, Slide::List(_)),
                     });
                     let (slide, news) = &mut slides[nth.unwrap()];
                     // The first room is of whichever project has this turn.
