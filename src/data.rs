@@ -25,7 +25,7 @@ pub struct Snapshot {
     pub repos: Vec<Repo>,
     pub(crate) languages: Vec<Language>,
     pub(crate) agents: Vec<Usage>,
-    /// Pull requests merged in the last seven days.
+    /// Pull requests merged in the seven days before `collected`.
     pub(crate) merged_week: u32,
     /// The place of each project, by its name. Projects no longer shown stay, to get theirs back. A name
     /// that was found but has no place yet has an empty one.
@@ -95,11 +95,6 @@ impl Snapshot {
     /// The person's level, which grows with all the contributions.
     pub(crate) fn level(&self) -> u32 {
         self.come().level
-    }
-
-    /// The last seven days, or all of them when there are fewer.
-    pub(crate) fn week(&self) -> &[Day] {
-        &self.days[self.days.len().saturating_sub(7)..]
     }
 
     /// How many days ago the data was read, in UTC, or `None` when `collected` is no date.
@@ -246,14 +241,6 @@ mod tests {
     }
 
     #[test]
-    fn the_week_is_the_last_seven_days_or_all_there_are() {
-        let mut snapshot = Snapshot::example();
-        assert_eq!(snapshot.week(), &snapshot.days[snapshot.days.len() - 7..]);
-        snapshot.days.truncate(3);
-        assert_eq!(snapshot.week(), &snapshot.days[..]);
-    }
-
-    #[test]
     fn a_project_keeps_its_place_and_a_new_one_takes_the_least_used() {
         let none = BTreeMap::new();
         let mut snapshot = showing(&["a", "b", "c"]);
@@ -333,7 +320,7 @@ mod tests {
         assert!(snapshot.languages.len() >= 4);
         assert!(snapshot.agents.len() >= 8);
         assert!(snapshot.days.len() >= 365);
-        assert!(snapshot.week().iter().any(|day| day.count == 0));
+        assert!(snapshot.days.iter().rev().take(8).any(|day| day.count == 0));
         assert_eq!(snapshot.days.last().unwrap().date, snapshot.collected);
         let first = day_number(&snapshot.days[0].date).unwrap();
         for (number, day) in (first..).zip(&snapshot.days) {

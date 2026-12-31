@@ -69,11 +69,28 @@ All notable changes to git-dungeon are recorded here, following
   date is that of the last reading. In a copy, take out the first `if` of the step
   `Publish the picture on the branch dungeon`, down to its `fi`.
 
+- Weeks of rest have a scene of their own instead of the fight: a camp in the woods, a lake,
+  a snowman, a night's sleep, the dawn over the sea or a meadow with fireflies. They take
+  turns by game, so they change also while nothing else does.
+
 ### Changed
 
 - The box of the active agent is no longer lit: it has the colour of the rank, and the
   cursor tells who is active.
 - A flame `⟁` in a text stands still while the text has the colour of its `zero`.
+- What your week was like decides how the fight ends. Beside your usual week, the middle one
+  of the eight before, it is a triumph from one and a half times on, a retreat below two
+  fifths and a rest below one fifth; else it is a victory, also if you are new or did
+  nothing in most of those eight. Nobody falls, and an empty day costs nothing.
+- The party is in the fight, where the menu was: you and your first two agents. On each day
+  with contributions one of you strikes, and the best day is a larger blow, by the agent with
+  the most pull requests merged. On a weak day the foe answers, and somebody staggers for a
+  moment.
+- A foe asked for by its name, as `foes/bug`, sleeps in a week of rest.
+- The week is that of the last seven days that are over, for the fight, for the foe and for the
+  numbers beside the map. Today counts from tomorrow.
+- In a room of the fight of your own, the party and its word go over rows 12 to 14, columns 2
+  to 8. The word is on row 14, where the program drew nothing before.
 - `Lv`, and the slot `{level}`, has another meaning. It was the contributions of the last
   year divided by 100, from 1 to 99, and could go down. It is now 1 plus the square root
   of a quarter of all the contributions counted, without the 99, and never goes down.

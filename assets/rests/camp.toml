@@ -1,0 +1,37 @@
+# A camp in the woods. The party, the fire and its sparks come from the program.
+kind = "fight"
+title = "Rest"
+
+[[art]]   # the moon
+at = [3, 2]
+glyphs  = ["🭅🭐", "🭀🭋"]
+inks    = ["yy", "kk"]
+grounds = ["  ", "yy"]
+
+[[art]]   # the woods behind
+at = [1, 5]
+glyphs = [
+  "          🭋🭀  ",
+  "🭋🭀      🭋🭀🭋🭀  ",
+  "🭋🭀🭋🭀    🭋🭀🭋🭀🭋🭀",
+  "🭋🭀🭋🭀🭋🭀🭋🭀🭋🭀🭋🭀🭋🭀",
+  "🭋🭀🭋🭀🭋🭀🭋🭀🭋🭀🭋🭀🭋🭀",
+]
+inks = [
+  "          pp  ",
+  "ii      iipp  ",
+  "iipp    iippii",
+  "iippiippiippii",
+  "iippiippiippii",
+]
+
+[[art]]   # the tent, with a light in it
+at = [1, 10]
+glyphs  = ["  ◢◣  ", " ◢██◣ ", "◢█◢◣█◣"]
+inks    = ["  ww  ", " wwww ", "wwggww"]
+grounds = ["      ", "      ", "  ww  "]
+
+[[art]]   # the ground
+at = [1, 13]
+glyphs = ["🮎🮎🮎🮎🮎🮎🮎🮎🮎🮎🮎🮎🮎🮎", "  ∙   ∘    ∙  "]
+inks   = ["ddddddwwwwwwdd", "  n   n    n  "]

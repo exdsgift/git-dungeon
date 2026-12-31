@@ -105,9 +105,22 @@ const SHIPPED: &[(&str, &str)] = &[
         "foes/backlog.toml",
         include_str!("../assets/foes/backlog.toml"),
     ),
+    ("rests/camp.toml", include_str!("../assets/rests/camp.toml")),
+    ("rests/dawn.toml", include_str!("../assets/rests/dawn.toml")),
+    ("rests/lake.toml", include_str!("../assets/rests/lake.toml")),
+    (
+        "rests/meadow.toml",
+        include_str!("../assets/rests/meadow.toml"),
+    ),
+    (
+        "rests/night.toml",
+        include_str!("../assets/rests/night.toml"),
+    ),
+    ("rests/snow.toml", include_str!("../assets/rests/snow.toml")),
 ];
 
-/// The folders a screen file can be in, one for each kind.
+/// The folders a file of one's own can be in, one for each kind. The rests are not among them: what moves
+/// in each is written in the program.
 const FOLDERS: [&str; 6] = ["titles", "places", "rooms", "lists", "fights", "foes"];
 
 /// The names in a `show` that stand for something else than a list.
@@ -127,6 +140,8 @@ pub struct Library {
     pub(crate) lists: BTreeMap<String, List>,
     pub(crate) fights: BTreeMap<String, Fight>,
     pub(crate) foes: BTreeMap<String, Foe>,
+    /// What stands still in a week of rest, written as the room of a fight.
+    pub(crate) rests: BTreeMap<String, Fight>,
 }
 
 /// What is wrong with the files, a line for each problem.
@@ -416,6 +431,7 @@ impl Library {
             lists: BTreeMap::new(),
             fights: BTreeMap::new(),
             foes: BTreeMap::new(),
+            rests: BTreeMap::new(),
         };
         for file in files {
             // `of` in the file has the last word on what a list lists.
@@ -426,6 +442,7 @@ impl Library {
                 Some("rooms") => read(file, Kind::Room, &mut library.rooms, found, Check::room),
                 Some("lists") => read(file, list, &mut library.lists, found, Check::list),
                 Some("fights") => read(file, Kind::Fight, &mut library.fights, found, Check::fight),
+                Some("rests") => read(file, Kind::Fight, &mut library.rests, found, Check::fight),
                 Some("foes") => read(file, Kind::Foe, &mut library.foes, found, Check::foe),
                 _ => unreachable!("{}: no kind of screen is in that folder", file.0),
             }
@@ -714,7 +731,7 @@ shine = true
     fn every_shipped_file_is_compiled_in() {
         let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
         let mut on_disk = Vec::new();
-        for folder in FOLDERS {
+        for folder in FOLDERS.into_iter().chain(["rests"]) {
             for name in toml_files(&assets.join(folder)).unwrap() {
                 let text = fs::read_to_string(assets.join(folder).join(&name)).unwrap();
                 on_disk.push((format!("{folder}/{name}"), text));

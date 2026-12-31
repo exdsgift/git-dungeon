@@ -64,12 +64,16 @@ name with spaces or signs, such as `"C#"`, goes between quotes.
 | `party`          | Three of your agents, with their level, their hearts and the pull requests merged; the next three in the next game. On top, your [level](#how-far-you-have-come), `Lv`, and the torch of your streak |
 | `project`        | Your next project: its place from above, then its room. A skull is an open issue, as far as there is room for them. The small map in the corner of the room tells which project it is, and the number below it the [floor](#how-far-you-have-come) |
 | `place`, `room`  | Your next project, only from above or only in its room                                              |
-| `fight`          | Your last seven days against the foe of the week                                                    |
+| `fight`          | Your last seven whole days against the foe of the week; in a week of rest, one of six quiet scenes instead, the next one in the next game |
 | `spells`         | Your four languages                                                                                 |
-| `chart`          | Your last eight weeks on a map. On the left, for the last seven days: how many you were active, and the pull requests merged. Below, the open issues of the projects shown |
+| `chart`          | Your last eight weeks on a map. On the left, for the last seven whole days: how many you were active, and the pull requests merged. Below, the open issues of the projects shown |
 | `places/tower`   | One place, with the project that has it; `rooms/tower` is its room                                  |
-| `foes/bug`       | Your last seven days against one foe                                                                |
+| `foes/bug`       | Your last seven whole days against one foe; in a week of rest it sleeps                             |
 | a list of yours  | By the name of its [file](screen-files.md)                                                          |
+
+The usual week that a fight is measured by is the middle one of the eight before the last seven days, or of the
+whole ones there are. Today is on the map, but counts in the fight and in the numbers beside the map only from
+tomorrow, when it is over.
 
 The name of a file is enough, as in `show = ["tower", "bug"]`. If two have the same one, it is the list, or
 else the place, the room and the foe, in this order; with its folder before it, a name is only one of them.

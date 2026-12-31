@@ -1,0 +1,33 @@
+# A meadow on a summer night. The fireflies and the music come from the program.
+kind = "fight"
+title = "Rest"
+
+[[art]]   # an old tree
+at = [1, 3]
+glyphs = [
+  " ♣♣♣♣ ",
+  "♣♣♠♣♣♣",
+  "♣♠♣♣♠♣",
+  " ♣♣♣♣ ",
+  "  ██  ",
+  "  ██  ",
+  "  ██  ",
+  "  ██  ",
+  " 🭋██🭀 ",
+]
+inks = [
+  " mppm ",
+  "mppmpp",
+  "ppmppp",
+  " pppp ",
+  "  ww  ",
+  "  ww  ",
+  "  ww  ",
+  "  ww  ",
+  " wwww ",
+]
+
+[[art]]   # the grass
+at = [1, 12]
+glyphs = ["\"  ~\"  \" ~ \"~", "🮎🮎🮎🮎🮎🮎🮎🮎🮎🮎🮎🮎🮎🮎", " ∙  ∘   ∙   ∙ "]
+inks   = ["p  pp  p p pp", "pppppppppppppp", " p  p   p   p "]

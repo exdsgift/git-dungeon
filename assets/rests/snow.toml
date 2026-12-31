@@ -1,0 +1,33 @@
+# A cabin in the snow. The flakes, the smoke and who makes a snowman come from the program.
+kind = "fight"
+title = "Rest"
+
+[[art]]   # the woods, with snow on them
+at = [1, 7]
+glyphs = [
+  " 🭋🭀           ",
+  " 🭋🭀 🭋🭀        ",
+  "🭋🭀🭋🭀🭋🭀     🭋🭀 ",
+  "🭋🭀🭋🭀🭋🭀🭋🭀   🭋🭀 ",
+  "🭋🭀🭋🭀🭋🭀🭋🭀   🭋🭀 ",
+  "🭋🭀🭋🭀🭋🭀🭋🭀   🭋🭀 ",
+]
+inks = [
+  " ee           ",
+  " pp ee        ",
+  "eeppppp    ee ",
+  "ppppppee   pp ",
+  "pppppppp   pp ",
+  "pppppppp   pp ",
+]
+
+[[art]]   # the cabin
+at = [9, 8]
+glyphs  = [" ◢██◣ ", "◢████◣", " ▤▤▤▤ ", " ▤┼▤┼ ", " ▤▤▤▤ "]
+inks    = [" eeee ", "eeeeee", " wwww ", " wwww ", " wwww "]
+grounds = ["      ", "      ", "      ", "  g g ", "      "]
+
+[[art]]   # the ground
+at = [1, 13]
+glyphs = ["██████████████", "🮎🮎🮎🮎🮎🮎🮎🮎🮎🮎🮎🮎🮎🮎"]
+inks   = ["eeeeeeeeeeeeee", "eeeeeeeeeeeeee"]

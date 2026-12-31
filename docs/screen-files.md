@@ -1,7 +1,7 @@
 # Screen files
 
-Every screen but the chart is a text file, and you can add your own or replace the ones that come
-with git-dungeon. This page lists all that a file can say. To draw your first place, start with
+Every screen but the chart and the scenes of a week of rest is a text file, and you can add your own or
+replace the ones that come with git-dungeon. This page lists all that a file can say. To draw your first place, start with
 [Add a place](add-a-place.md).
 
 - [Where files go](#where-files-go)
@@ -273,7 +273,7 @@ A screen starts again after some time, and a beat that begins later is never see
 | A place, the title | 96                                               | the first 40    |
 | A room             | 2 for each cell of the path, and 20 by the chest | the same        |
 | A list             | its `every` for each item                        | one page        |
-| A fight            | 70                                               | the same        |
+| A fight            | 70, or up to 96 with its end; 72 when the foe sleeps | the same    |
 
 In a game no screen stays less than 36 moments: a shorter one, such as a page with a single agent, goes on
 with its end.
@@ -408,21 +408,25 @@ ink = "navy"
 A foe has no `kind`. The last row of a pose goes on row 9, above the altar, and its columns depend on
 how wide it is: 7 to 9 for three, 6 to 9 for four, 6 to 10 for five.
 
-The program draws the rest of the fight:
+The program draws the rest of the fight. In a week of rest the foe sleeps in its first pose, and its eyes, `◉`
+and `•`, are closed:
 
 | Cells               | What goes there                                                  |
 | ------------------- | ---------------------------------------------------------------- |
 | Rows 1 to 3         | The seven days and the name; an `[[art]]` of the foe would cover them |
-| Rows 12 and 13      | The menu, the life and the damage                                |
-| Rows 6 and 7, from column 8 | The blow and its number, for two moments, over everything |
+| Rows 11 to 14, columns 2 to 8 | The party, who hops up to row 11 to strike, and a word below it |
+| Rows 12 and 13, columns 10 to 13 | The life and the damage                             |
+| Rows 6 and 7, from column 8 | The blow and its number, for two moments, over everything; that of the best day is larger, from row 4 to 9 |
+| Rows 4 to 9         | The end, once the foe is beaten: neither its poses nor its `[[art]]` are there any more |
 
-A day lasts 10 moments and the fight 70. With `every = 10`, a `beat` changes with each day.
+A day lasts 10 moments and the seven 70; the end takes 26, from the last blow that counts. With `every = 10`, a `beat` changes with each day.
 
 ## The room of the fight
 
 A file in `dungeon/fights`, with `kind = "fight"`, holds only what
 [every screen](#what-every-screen-says) can say. Its pictures and texts stand behind the foe and all
-that the program draws. The [shipped one](../assets/fights/altar.toml) is a good start.
+that the program draws. Leave free the cells of the two boxes at the bottom, rows 12 to 14: the party goes in
+columns 2 to 8 and the numbers in 10 to 13, over what is there. The [shipped one](../assets/fights/altar.toml) is a good start.
 
 Call it `altar.toml` and it takes the place of the shipped one, for every foe that names no other. With a
 name of its own, as `crypt.toml`, it is one more: write `arena = "crypt"` in the files of the foes that are

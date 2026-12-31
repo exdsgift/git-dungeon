@@ -1,0 +1,9 @@
+# A cliff over the sea. The sun, its light and the gulls come from the program.
+kind = "fight"
+title = "Rest"
+
+[[art]]   # the cliff
+at = [1, 10]
+glyphs  = ["██████🭀 ", "██████🭐 ", "███████🭀", "███████🭐", "████████"]
+inks    = ["ppppppp ", "ppppppp ", "pppppppp", "pppppppp", "pppppppp"]
+grounds = ["        ", "      I ", "       I", "       I", "        "]
