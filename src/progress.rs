@@ -2,6 +2,7 @@
 //! days count, those before the one of the reading, as that one is not over.
 
 use crate::data::{Day, Usage, civil_date, day_number};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -25,7 +26,7 @@ pub struct Progress {
     /// The active days since the last seven empty ones in a row.
     pub(crate) streak: u32,
     /// The level of each agent, by its id.
-    agents: BTreeMap<String, u32>,
+    pub(crate) agents: BTreeMap<String, u32>,
     /// The last day in `closed`, as `YYYY-MM-DD`.
     until: String,
     closed: Tally,
@@ -117,7 +118,9 @@ impl Progress {
 }
 
 /// Reads what an earlier run left, or nothing if it is damaged: the rest of the file is still good.
-pub fn if_whole<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Progress>, D::Error> {
+pub fn if_whole<'de, D: Deserializer<'de>, T: DeserializeOwned>(
+    from: D,
+) -> Result<Option<T>, D::Error> {
     Ok(serde_json::from_value(Value::deserialize(from)?).ok())
 }
 
@@ -315,7 +318,8 @@ mod tests {
             let mut older = whole.clone();
             let table = older.pointer_mut(table).unwrap().as_object_mut().unwrap();
             table.remove(key).unwrap();
-            let older = if_whole(older).unwrap().expect(key);
+            let older: Option<Progress> = if_whole(older).unwrap();
+            let older = older.expect(key);
             assert_eq!((older.floor, older.closed.active), (1_000, 335), "{key}");
         }
     }

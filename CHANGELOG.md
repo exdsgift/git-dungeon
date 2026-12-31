@@ -25,10 +25,18 @@ All notable changes to git-dungeon are recorded here, following
   comes along, with a line at the bottom that says what it is. Nobody is hurt, the star is
   the same, and no two games running have the same one. In a room of yours it comes only
   where there is space for it, and moves nothing.
-- Weather over the places: half of the games are clear, the others have rain, snow, fog or
-  night, one for the whole game. Snow is likelier from December to February, by the date of
-  the reading. `--screen`, and the names `places/NAME` and `rooms/NAME`, always show the
-  plain place and room.
+- Weather over the places: half of the games are clear, the others have rain, snow, fog
+  or night, one for the whole game. A game with a new place, a new floor, a best day or
+  a milestone of the streak is clear. Snow is likelier from December to February, by the
+  date of the reading. `--screen`, and the names `places/NAME` and `rooms/NAME`, always
+  show the plain place and room.
+- What is new since the last game happens in this one, two things at most: a star falls by the
+  chest of its project, the party beats the skull of an issue that was closed, a new floor has
+  its stairs, the door of a new project's place opens, levels go up and hearts fill on the
+  party screen, the light of the torch runs along the frame at 7, 30, 100 and 365 days, and the
+  blow of the best day of eight weeks is of gold. A star, an issue, a new project and what is
+  about an agent wait for a game that has their screen. The first game after the update has
+  none, and neither has what is asked for by its name.
 - The slots `{streak}`, `{floor}` and `{agent.level}`, for screens of your own: the days
   with contributions since the last seven empty ones in a row, a floor for every seven
   of those days, and the level of an agent, from the pull requests it signed. Floors and
@@ -94,6 +102,14 @@ All notable changes to git-dungeon are recorded here, following
 
 ### Changed
 
+- `dungeon.json` forgets the name and the place of a project that is no longer shown, once it is
+  private or you had no commits to it for 90 days, unless `projects` names it. If it comes back it
+  gets a place anew; `[places]` fixes one for good.
+- A project renamed on GitHub keeps its place, where it got another one. GitHub is asked about
+  the old names only when a project comes that no earlier run knew, and again at the next
+  run if it does not say.
+- `dungeon.json` keeps under `seen` what the last games showed, to know what is new in the
+  next one. A file without it is still read.
 - The box of the active agent is no longer lit: it has the colour of the rank, and the
   cursor tells who is active.
 - A flame `⟁` in a text stands still while the text has the colour of its `zero`.
@@ -125,9 +141,12 @@ All notable changes to git-dungeon are recorded here, following
 - A project named in `projects` that is deleted or made private no longer stops the game:
   it is left out with a warning, if an earlier run found it. One that was never found is
   still an error, as it is probably a typing mistake.
-- In the library, `collect` also takes the places of the projects known, and also returns
-  the names of those that are gone. `Snapshot` has `progress`, what an earlier run left,
-  and `advance`, which goes on from it.
+- In the library, `collect` also takes the places of the projects known, and also
+  returns what became of them: the names that are gone, and those that changed.
+  `Snapshot` has `progress`, what an earlier run left, and `advance`, which goes on from
+  it. It also has `seen`, with `compare` before the games of a run and `remember` after
+  them, which takes what `play` now returns besides the pictures: what the game told of
+  what is new.
 
 ## [0.1.0] - 2026-12-30
 

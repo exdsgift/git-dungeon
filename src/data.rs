@@ -1,8 +1,9 @@
 //! The snapshot of a profile's data that every drawing starts from.
 
+use crate::news::Seen;
 use crate::progress::{Progress, if_whole};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const SECONDS_PER_DAY: u64 = 86_400;
@@ -27,13 +28,26 @@ pub struct Snapshot {
     pub(crate) agents: Vec<Usage>,
     /// Pull requests merged in the seven days before `collected`.
     pub(crate) merged_week: u32,
-    /// The place of each project, by its name. Projects no longer shown stay, to get theirs back. A name
+    /// The place of each project, by its name. Projects no longer shown stay for some time, to get theirs
+    /// back, as long as a reading finds them public. A name
     /// that was found but has no place yet has an empty one.
     #[serde(default)]
     pub places: BTreeMap<String, String>,
     /// How far the person has come. Until [`advance`](Self::advance) it is what an earlier run left.
     #[serde(default, deserialize_with = "if_whole")]
     pub progress: Option<Progress>,
+    /// What the last games showed, to know what is new. Until [`compare`](Self::compare) it is what an
+    /// earlier run left.
+    #[serde(default, deserialize_with = "if_whole")]
+    pub seen: Option<Seen>,
+    /// The projects that may have had another name, as GitHub did not say. It is asked again, and the
+    /// place they have now gives way to that of the old name.
+    #[serde(
+        default,
+        deserialize_with = "if_whole",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub unsure: Option<BTreeSet<String>>,
 }
 
 /// One day of the contribution calendar.

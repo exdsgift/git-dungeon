@@ -227,7 +227,7 @@ pub static AGENTS: [Agent; 27] = [
 impl Agent {
     /// The agent a person means by `text`: its id or its name, in any case, with or without
     /// spaces, and with or without a closing "Code" or "CLI", as in `Claude Code`.
-    fn find(text: &str) -> Option<&'static Agent> {
+    pub fn find(text: &str) -> Option<&'static Agent> {
         let plain = |text: &str| -> String {
             let letters = text.chars().filter(|c| c.is_ascii_alphanumeric());
             letters.map(|c| c.to_ascii_lowercase()).collect()

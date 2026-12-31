@@ -17,6 +17,55 @@ pub fn draw(place: &Place, weather: Weather, scope: &Scope, pals: &[Pal], hero: 
     }
 }
 
+/// How many moments a door stays closed, and how many pass from one step to the next as it opens.
+const CLOSED: usize = 8;
+const STEP: usize = 3;
+
+/// How many columns each leaf has gone at each step. The steps are few, and the door is mostly black: all that
+/// changes on the screen weighs.
+const GONE: [i32; 3] = [2, 5, LEAF];
+
+/// The moment when the door has gone, for whoever turns animations off.
+pub const STILL: usize = CLOSED + 2 * STEP;
+
+/// What is written across the door.
+const SIGN: [&str; 2] = ["New", " place"];
+const SIGN_ROW: i32 = 6;
+
+/// How wide each leaf of the door is.
+const LEAF: i32 = 7;
+
+/// Puts a door before the first moments of a place that nobody has seen yet. It opens in two.
+pub fn open(frames: &mut [Grid]) {
+    for (t, grid) in frames.iter_mut().enumerate() {
+        let step = t.checked_sub(CLOSED).map(|since| since / STEP);
+        let gone = step.map_or(0, |step| GONE[step.min(GONE.len() - 1)]);
+        for (column, y) in (0..LEAF).flat_map(|column| (1..=14).map(move |y| (column, y))) {
+            // Counted from where the leaves meet.
+            let (glyph, ink) = match (column, y) {
+                (1, 8 | 9) => ('⊙', Ink::GOLD),
+                (0 | 6, 3 | 11) => ('⊡', Ink::STONE),
+                (_, 3 | 11) => ('═', Ink::STONE),
+                (0 | 6, _) => ('║', Ink::WOOD),
+                _ => (' ', Ink::BLACK),
+            };
+            let sign = [
+                SIGN[0].chars().rev().nth(column as usize),
+                SIGN[1].chars().nth(column as usize),
+            ];
+            let leaves = [LEAF - column - gone, LEAF + 1 + column + gone];
+            for (x, letter) in leaves.into_iter().zip(sign) {
+                if column + gone < LEAF {
+                    match letter.filter(|_| y == SIGN_ROW) {
+                        Some(letter) => grid.put(x, y, letter, Ink::CREAM, Ink::BLACK),
+                        None => grid.put(x, y, glyph, ink, Ink::BLACK),
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn moment(
     place: &Place,
     weather: Weather,
@@ -313,5 +362,35 @@ mod tests {
                 fs::write(format!("out/weather/{name}-{weather:?}.gif"), gif).unwrap();
             }
         }
+    }
+
+    #[test]
+    fn a_door_hides_a_place_and_opens_from_the_middle() {
+        let snapshot = Snapshot::example();
+        let (hold, repo) = (&places()["hold"], repo("atlas", 3, 1));
+        let scope = scope(&snapshot, &repo);
+        let shown = || draw(hold, Weather::Clear, &scope, &pals(2), &HERO);
+        let (bare, mut scene) = (shown().frames, shown());
+        open(&mut scene.frames);
+        check(&scene, &[]);
+        let hidden = |t: usize| {
+            let columns = (1..15).filter(|&x| {
+                let closed = |y| scene.frames[t].get(x, y) == scene.frames[0].get(x, y);
+                scene.frames[t].get(x, 1) != bare[t].get(x, 1) || (1..15).all(closed)
+            });
+            columns.count()
+        };
+        assert_eq!(hidden(CLOSED - 1), 14);
+        for t in CLOSED..CLOSED + 3 * STEP {
+            let (now, before) = (&scene.frames[t], &scene.frames[t - 1]);
+            assert!(hidden(t) <= hidden(t - 1), "{t}");
+            // The middle is never covered again.
+            let is_open =
+                |grid: &Grid, t: usize| (1..15).all(|y| grid.get(7, y) == bare[t].get(7, y));
+            assert!(is_open(now, t) || !is_open(before, t - 1), "{t}");
+        }
+        assert!(
+            scene.frames[STILL..] == bare[STILL..] && scene.frames[STILL - 1] != bare[STILL - 1]
+        );
     }
 }

@@ -88,6 +88,10 @@ impl Stage<'_> {
         let (today, hour) = (t / DAY, t % DAY);
         let mut grid = self.empty(t);
         days(&mut grid, &self.fight.turns, today);
+        if self.fight.is_best && today + 1 >= self.fight.turns.len() {
+            // The room of the last day stays of gold.
+            grid.put(3, 2, '🭽', Ink::CREAM, Ink::GOLD);
+        }
         if let Some(after) = t.checked_sub(self.end()) {
             self.over(&mut grid, t, after);
             return grid;
@@ -99,6 +103,8 @@ impl Stage<'_> {
             let is_up = turn.striker == Some(i) && UP.contains(&hour);
             let step = super::steps(t, i, 3, i * 5);
             let y = FLOOR - i32::from(is_up);
+            let is_gold = self.is_gold(turn) && turn.striker == Some(i);
+            let ink = if is_gold { blink(t) } else { ink };
             paint::creature(&mut grid, STAND[i], y, glyph, ink, step);
             if turn.staggers == Some(i) {
                 if hour == ANSWERS {
@@ -114,6 +120,7 @@ impl Stage<'_> {
         }
         match turn.blow {
             0 => word(&mut grid, "Rest", Ink::ASH),
+            _ if self.is_gold(turn) => word(&mut grid, "Record!", blink(t)),
             _ => word(&mut grid, "Merge", Ink::GOLD),
         }
         // A blow lands in the middle of its day.
@@ -131,6 +138,11 @@ impl Stage<'_> {
         let mut grid = Grid::new();
         super::common(&mut grid, &self.arena.common, self.scope, t);
         grid
+    }
+
+    /// Whether a day is the best of eight weeks, whose blow is of gold.
+    fn is_gold(&self, turn: &Turn) -> bool {
+        self.fight.is_best && turn.is_critical
     }
 
     fn manner(&self) -> Option<Manner> {
@@ -176,6 +188,9 @@ impl Stage<'_> {
         let age = hour.wrapping_sub(LANDS.start);
         let manner = self.manner().filter(|_| is_hit);
         match self.pose(t) {
+            pose if is_shaken && self.is_gold(turn) => {
+                self.stand(grid, &lit(pose, Ink::GOLD), (age as i32, 0), t);
+            }
             pose if is_shaken && age == 0 => self.stand(grid, &white(pose), (0, 0), t),
             pose if is_shaken => self.stand(grid, pose, (1, 0), t),
             pose if manner == Some(Manner::Flares) => self.stand(grid, &white(pose), (0, 0), t),
@@ -190,10 +205,18 @@ impl Stage<'_> {
         }
         if turn.is_critical && UP.contains(&hour) {
             burst(grid, hour - UP.start);
+            if self.is_gold(turn) {
+                stars(grid, hour - UP.start);
+            }
         }
         let number = format!("-{}", u64::from(turn.blow).min(MOST));
         if turn.is_critical && (LANDS.start..LANDS.end + 1).contains(&hour) {
-            grid.say(10, 6, &format!("{number}!"), Ink::WHITE, Ink::BLACK);
+            let ink = if self.is_gold(turn) {
+                Ink::GOLD
+            } else {
+                Ink::WHITE
+            };
+            grid.say(10, 6, &format!("{number}!"), ink, Ink::BLACK);
         } else if is_hit {
             grid.put(HEART.0, HEART.1, '✕', Ink::WHITE, Ink::BLACK);
             grid.say(10, 6, &number, Ink::GOLD, Ink::BLACK);
@@ -218,7 +241,7 @@ impl Stage<'_> {
 
     /// What there is so many moments `after` the end of the fight.
     fn over(&self, grid: &mut Grid, t: usize, after: usize) {
-        let blink = if t % 2 == 0 { Ink::GOLD } else { Ink::CREAM };
+        let blink = blink(t);
         // Where each of the party is.
         let place: fn(usize, usize) -> (i32, i32) = match self.fight.chapter {
             Chapter::Triumph => {
@@ -344,12 +367,21 @@ fn corner(pose: &Art) -> (i32, i32) {
     (8 - columns as i32 / 2, 10 - rows as i32)
 }
 
+/// The ink of what shines.
+fn blink(t: usize) -> Ink {
+    if t % 2 == 0 { Ink::GOLD } else { Ink::CREAM }
+}
+
 /// A pose all in one light, as at a great blow.
 fn white(pose: &Art) -> Art {
+    lit(pose, Ink::WHITE)
+}
+
+fn lit(pose: &Art, ink: Ink) -> Art {
     let mut pose = pose.clone();
     pose.flicker.clear();
     for mark in pose.rows.iter_mut().flatten() {
-        mark.ink = Tint::Ink(Ink::WHITE);
+        mark.ink = Tint::Ink(ink);
     }
     pose
 }
@@ -405,6 +437,16 @@ fn burst(grid: &mut Grid, age: usize) {
     }
     if age == 1 || age == 2 {
         grid.put(x, y, '✕', Ink::WHITE, Ink::BLACK);
+    }
+}
+
+/// The stars that fly out of a blow of gold, moment by moment, beyond its rays.
+fn stars(grid: &mut Grid, age: usize) {
+    let far = 1 + age as i32;
+    for (dx, dy) in [(-1, -1), (1, -1), (-1, 0), (1, 0), (0, -1)] {
+        let (x, y) = (HEART.0 + dx * far, HEART.1 + dy * far);
+        let ink = if age % 2 == 0 { Ink::GOLD } else { Ink::CREAM };
+        grid.put(x, y, if age < 3 { '★' } else { '∙' }, ink, Ink::BLACK);
     }
 }
 
@@ -938,5 +980,29 @@ mod tests {
             println!("{foe}: {} KB", gif.len() / 1024);
             fs::write(format!("out/fight/{foe}.gif"), gif).unwrap();
         }
+    }
+
+    #[test]
+    fn the_best_day_of_eight_weeks_is_of_gold() {
+        let library = Library::load(None).unwrap();
+        let (arena, foe) = (&library.fights["altar"], &library.foes["bug"]);
+        let snapshot = Snapshot::example();
+        let (mut fight, plain) = told("bug", 7, [1, 0, 2, 1, 0, 1, 9], 2);
+        fight.is_best = true;
+        let gold = draw(arena, foe, &fight, &party(2), &profile(&snapshot));
+        check(&gold, &[]);
+        let (gold, plain) = (gold.frames, plain.frames);
+        assert_eq!(gold.len(), plain.len());
+        // Nothing changes before the last day, and after it only the room of that day on the map.
+        assert!(gold[..6 * DAY] == plain[..6 * DAY]);
+        for t in 6 * DAY..gold.len() {
+            assert_eq!(gold[t].get(3, 2), cell('🭽', Ink::CREAM, Ink::GOLD), "{t}");
+            let cells = (0..256).map(|at| (at % 16, at / 16));
+            let other = cells.filter(|&(x, y)| gold[t].get(x, y) != plain[t].get(x, y));
+            assert_eq!(other.count() > 1, t < 7 * DAY, "{t}");
+        }
+        let hit = &gold[6 * DAY + LANDS.start];
+        assert!(says(hit, 10, 6, "-9!", Ink::GOLD));
+        assert!(says(hit, 2, 14, "Record!", Ink::GOLD));
     }
 }

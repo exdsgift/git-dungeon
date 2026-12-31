@@ -19,7 +19,8 @@ release with credit to you unless you ask otherwise.
 
 `git-dungeon LOGIN` reads only an account's profile, its projects and its pull
 requests, through the GitHub CLI and the token the caller supplies, and keeps
-nothing of the private repositories. From the disk it reads `dungeon.toml`, the
+nothing of the private repositories: one made private leaves `dungeon.json` at the next
+reading, unless `dungeon.toml` names it. From the disk it reads `dungeon.toml`, the
 folder `dungeon`, or the ones named in their place, and the `dungeon.json` of an
 earlier run. When GitHub cannot be read it draws the profile in that file, which may
 show what you have hidden since. It writes only inside the folder the caller names,

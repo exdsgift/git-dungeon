@@ -6,10 +6,11 @@ use crate::data::{Day, Repo, Snapshot, civil_date, day_number};
 use crate::encode::MOMENT;
 use crate::grid::Grid;
 use crate::kinds::{Scene, check};
+use crate::news::{News, stars_before, told};
 use crate::noise::noise;
 use crate::progress::Progress;
 use crate::screen::Library;
-use crate::show::play;
+use crate::show::{play, slides};
 use crate::story::fight::chapter;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -194,6 +195,8 @@ impl Person {
             merged_week: (day - 7..day).map(self.count).sum::<u32>() / 5,
             places: BTreeMap::new(),
             progress: None,
+            seen: None,
+            unsure: None,
         }
     }
 
@@ -206,7 +209,7 @@ impl Person {
             config.settle(&library, &mut snapshot);
             let what = format!("{}, {}", self.name, snapshot.collected);
             let game = play(show, day as u64, &config, &library, &snapshot);
-            let (mut names, screens) = game.unwrap_or_else(|| panic!("{what}: no game"));
+            let (mut names, screens, _) = game.unwrap_or_else(|| panic!("{what}: no game"));
             let time = screens.iter().flatten().count() * usize::from(MOMENT);
             assert!(time < 6_000, "{what}: it lasts {time} hundredths");
             let screens = names.iter().zip(screens).map(|(name, frames)| {
@@ -306,6 +309,92 @@ impl Person {
     }
 }
 
+impl Person {
+    /// A run on each day of the year, without drawing: each goes on from the file of the one before, and
+    /// every tenth is made twice. Each project gets a star and has an issue closed now and then, and the
+    /// agents sign more: sees that no star is lost, and prints how many news of each kind there are.
+    fn hear(&self) {
+        let (config, library) = (Config::default(), Library::load(None).unwrap());
+        let show = &config.pictures[0].show;
+        let (mut file, mut met) = (None::<String>, BTreeMap::new());
+        // The stars that each project had when a game last told of them.
+        let mut heard: BTreeMap<usize, u32> = BTreeMap::new();
+        for day in 0..DAYS {
+            for is_again in [false, true]
+                .into_iter()
+                .take(1 + usize::from(day % 10 == 0))
+            {
+                let mut snapshot = self.snapshot(day);
+                for (at, repo) in (0..).zip(&mut snapshot.repos) {
+                    repo.stars += ((day + at) / 20) as u32;
+                    repo.issues = 100 - ((day + at) / 30) as u32;
+                }
+                for used in &mut snapshot.agents {
+                    used.pull_requests += day as u32 / 4;
+                    used.merged += day as u32 / 5;
+                }
+                if let Some(text) = &file {
+                    let last: Snapshot = serde_json::from_str(text).unwrap();
+                    (snapshot.places, snapshot.progress) = (last.places, last.progress);
+                    snapshot.seen = last.seen;
+                }
+                let names = snapshot.repos.iter().map(|repo| repo.name.clone());
+                let new = names.filter(|name| !snapshot.places.contains_key(name));
+                let new = new.collect();
+                config.settle(&library, &mut snapshot);
+                snapshot.advance();
+                snapshot.compare(new);
+                // To draw all of them takes long.
+                let turn = day as u64;
+                let told = if day % 10 == 0 {
+                    let (names, screens, told) =
+                        play(show, turn, &config, &library, &snapshot).unwrap();
+                    let time = screens.iter().flatten().count() * usize::from(MOMENT);
+                    assert!(time < 6_000, "{}, {day}: {time} hundredths", self.name);
+                    assert!(names.len() <= show.len() + 3);
+                    told
+                } else {
+                    told(
+                        &slides(show, turn, &library, &snapshot),
+                        turn,
+                        &config,
+                        &library,
+                        &snapshot,
+                    )
+                };
+                let what = format!("{}, {}", self.name, snapshot.collected);
+                let most = if day == 0 { 0 } else { 2 };
+                assert!(told.news.len() <= most, "{what}");
+                for one in told.news.iter().filter(|_| !is_again) {
+                    let kind = format!("{one:?}");
+                    let kind = kind.split(['(', ' ']).next().unwrap();
+                    *met.entry(kind.to_owned()).or_insert(0) += 1;
+                    if let News::Star(at) = one {
+                        // It goes on from there: whatever has come meanwhile is told, together if need be.
+                        let from = stars_before(&snapshot, *at).unwrap();
+                        let last = heard.insert(*at, snapshot.repos[*at].stars);
+                        assert_eq!(last.unwrap_or(from), from, "{what}: a star is lost");
+                    }
+                }
+                for (&at, &stars) in &heard {
+                    // One comes every twenty days.
+                    let waiting = snapshot.repos[at].stars - stars;
+                    assert!(waiting <= 2, "{what}: {waiting} stars wait");
+                }
+                snapshot.remember(&[told]);
+                let text = Some(serde_json::to_string(&snapshot).unwrap());
+                assert!(!is_again || file == text, "{what}: a second run");
+                file = text;
+            }
+        }
+        println!("{}: {met:?}", self.name);
+        assert_eq!(heard.len(), self.projects);
+        // Those of the new account came later, and each of them was new once.
+        let new = if self.name == "new" { self.projects } else { 0 };
+        assert_eq!(met.get("Project").copied().unwrap_or(0), new);
+    }
+}
+
 /// Nothing is drawn, so all of them take a moment.
 #[test]
 fn every_chapter_is_met_in_the_year() {
@@ -339,6 +428,13 @@ macro_rules! tests {
             $(#[test]
             fn $name() {
                 super::$name().some_days();
+            })*
+        }
+
+        mod news {
+            $(#[test]
+            fn $name() {
+                super::$name().hear();
             })*
         }
 

@@ -8,6 +8,7 @@ pub mod list;
 pub mod place;
 pub mod rest;
 pub mod room;
+pub mod stairs;
 pub mod title;
 
 pub use common::common;

@@ -141,6 +141,11 @@ Woods and water are scenery. The rest stands for something real.
   </tr>
 </table>
 
+**What is new happens in the game.** A star you got falls into the room of its project, and for an issue that was
+closed the party beats a skull. A new floor has its stairs, a new project a door that opens, a level goes up before
+your eyes, and the blow of your best day in eight weeks is of gold. Two a game at most:
+[all of them](docs/configuration.md#what-is-new-since-the-last-game).
+
 ## Places
 
 Every project gets one of these, and keeps it. You see it from above, then the party goes in. The room

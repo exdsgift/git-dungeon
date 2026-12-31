@@ -19,6 +19,7 @@ mod grid;
 mod kinds;
 mod languages;
 mod names;
+mod news;
 mod noise;
 mod paint;
 mod palette;
@@ -34,11 +35,12 @@ mod weather;
 #[cfg(test)]
 mod year;
 
-pub use collect::{CollectError, collect};
+pub use collect::{Changes, CollectError, collect};
 pub use config::{Config, GIF_FILE, Picture};
 pub use data::{Repo, Snapshot};
 pub use encode::{MOMENT, encode};
 pub use grid::Grid;
+pub use news::Seen;
 pub use progress::Progress;
 pub use screen::{Library, Problems};
 pub use show::play;
