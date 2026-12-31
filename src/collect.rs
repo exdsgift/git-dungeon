@@ -460,9 +460,10 @@ fn parse_pulls(response: &Value, login: &str) -> Result<Page<PullRequest>, Colle
     })
 }
 
-/// The pull requests merged `today`, a day counted from 1970-01-01, or in the six days before.
+/// The pull requests merged in the seven days before `today`, a day counted from 1970-01-01 that is not
+/// over yet.
 fn merged_week(pulls: &[PullRequest], today: i64) -> u32 {
-    let week = civil_date(today - 6)..=civil_date(today);
+    let week = civil_date(today - 7)..civil_date(today);
     let merged = pulls.iter().filter_map(|pull| pull.merged.as_ref());
     merged.filter(|day| week.contains(day)).count() as u32
 }
@@ -691,13 +692,13 @@ mod tests {
     }
 
     #[test]
-    fn merged_this_week_counts_seven_days() {
+    fn merged_this_week_counts_seven_whole_days() {
         let merged = [
-            Some("2026-12-31T00:00:00Z"),
-            Some("2026-12-30T23:59:59Z"),
+            Some("2026-12-30T00:00:00Z"),
+            Some("2026-12-29T23:59:59Z"),
             Some("2026-12-27T12:00:00Z"),
-            Some("2026-12-24T00:00:00Z"),
-            Some("2026-12-23T23:59:59Z"),
+            Some("2026-12-23T00:00:00Z"),
+            Some("2026-12-22T23:59:59Z"),
             None,
         ];
         let pulls = merged.map(|time| PullRequest::new([].into_iter(), "", [].into_iter(), time));
