@@ -12,11 +12,14 @@ pub const MOMENT: u16 = 10;
 const CLEAR: u8 = 255;
 /// The place of pure black, the colour of the unlit glass.
 const BLACK: u8 = 254;
+/// How much further than the best colour of the palette, as a squared distance, what is shown may be
+/// from the true one. With more, a whole area leans to one side.
+const UNSEEN: u32 = 8;
 
 /// Encodes the screens, each as its moments, one after the other as a GIF that repeats forever. There
 /// is at least one moment. Equal moments in a row become one longer frame. The first frame is whole;
-/// each later one holds only the box round the pixels that changed, and leaves the rest of the picture
-/// standing.
+/// each later one holds only the box round the pixels that changed as far as one can see, and leaves
+/// the rest of the picture standing.
 pub fn encode(screens: &[Vec<Grid>]) -> Result<Vec<u8>, gif::EncodingError> {
     // What is shown and for how long.
     let mut shown: Vec<(&Grid, u16)> = Vec::new();
@@ -45,7 +48,18 @@ pub fn encode(screens: &[Vec<Grid>]) -> Result<Vec<u8>, gif::EncodingError> {
     // One picture at a time: all those of a game would take hundreds of megabytes.
     let mut before = vec![CLEAR; PICTURE * PICTURE];
     for (grid, delay) in shown {
-        let now: Vec<u8> = screen.shine(grid).into_iter().map(&mut place).collect();
+        let lit = screen.shine(grid).into_iter().zip(&before);
+        let now = lit.map(|(colour, &was)| {
+            let best = place(colour);
+            // What is shown, not the colour it stood for: so small changes never add up.
+            let [shown, other] = [was, best].map(|place| palette[usize::from(place)]);
+            if was != CLEAR && is_as_good(shown, other, colour) {
+                was
+            } else {
+                best
+            }
+        });
+        let now: Vec<u8> = now.collect();
         let [left, top, width, height] = changed_box(&before, &now);
         let mut buffer = Vec::with_capacity(width * height);
         for y in top..top + height {
@@ -67,6 +81,15 @@ pub fn encode(screens: &[Vec<Grid>]) -> Result<Vec<u8>, gif::EncodingError> {
         before = now;
     }
     encoder.into_inner()
+}
+
+/// Whether nobody sees that `shown` stands for `colour` in place of `best`. It is never off by more
+/// than half the brightness, so black and the faintest glow do not pass for each other.
+fn is_as_good(shown: Rgb, best: Rgb, colour: Rgb) -> bool {
+    let brightest = colour.into_iter().fold(0, u8::max);
+    let mut channels = shown.iter().zip(colour);
+    channels.all(|(s, c)| s.abs_diff(c) <= brightest / 2)
+        && distance(shown, colour) <= distance(best, colour) + UNSEEN
 }
 
 /// The box [left, top, width, height] round the pixels that differ; one pixel if none do, since a
@@ -97,14 +120,16 @@ fn middle(shade: usize) -> Rgb {
     [12, 6, 0].map(|channel| (shade >> channel & 63) as u8 * 4 + 2)
 }
 
+/// The squared distance between two colours.
+fn distance(a: Rgb, b: Rgb) -> u32 {
+    let channels = a.iter().zip(b);
+    channels.map(|(a, b)| u32::from(a.abs_diff(b)).pow(2)).sum()
+}
+
 /// The place in the palette of the colour nearest to `colour`, the first one among equals.
 fn nearest(palette: &[Rgb], colour: Rgb) -> usize {
-    let distance = |known: Rgb| -> u32 {
-        let channels = known.iter().zip(colour);
-        channels.map(|(k, c)| u32::from(k.abs_diff(c)).pow(2)).sum()
-    };
     (0..palette.len())
-        .min_by_key(|&at| distance(palette[at]))
+        .min_by_key(|&at| distance(palette[at], colour))
         .expect("a palette has colours")
 }
 
@@ -218,6 +243,18 @@ mod tests {
         (width.into(), height.into(), frames, palette)
     }
 
+    /// Lays a frame over what is shown.
+    fn lay(frame: &gif::Frame, palette: &[u8], shown: &mut [Rgb]) {
+        let (left, top) = (usize::from(frame.left), usize::from(frame.top));
+        for (at, &index) in frame.buffer.iter().enumerate() {
+            if frame.transparent != Some(index) {
+                let (x, y) = (at % usize::from(frame.width), at / usize::from(frame.width));
+                let colour = &palette[usize::from(index) * 3..][..3];
+                shown[(top + y) * PICTURE + left + x].copy_from_slice(colour);
+            }
+        }
+    }
+
     /// The mean colour of a cell, which is what the eye sees of its dots.
     fn glow(picture: &[Rgb], cell: usize) -> [f64; 3] {
         let (size, mut sum) = (PICTURE / 16, [0.0; 3]);
@@ -294,14 +331,7 @@ mod tests {
         assert_eq!(frames.len(), moments.len());
         let mut shown = vec![[0; 3]; PICTURE * PICTURE];
         for (frame, moment) in frames.iter().zip(&moments) {
-            let (left, top) = (usize::from(frame.left), usize::from(frame.top));
-            for (at, &index) in frame.buffer.iter().enumerate() {
-                if frame.transparent != Some(index) {
-                    let (x, y) = (at % usize::from(frame.width), at / usize::from(frame.width));
-                    let colour = &palette[usize::from(index) * 3..][..3];
-                    shown[(top + y) * PICTURE + left + x].copy_from_slice(colour);
-                }
-            }
+            lay(frame, &palette, &mut shown);
             let wanted = Screen::new().shine(moment);
             for cell in 0..256 {
                 let (got, wanted) = (glow(&shown, cell), glow(&wanted, cell));
@@ -309,6 +339,74 @@ mod tests {
                 assert!(!far, "cell {cell}: {got:?} for {wanted:?}");
             }
         }
+    }
+
+    #[test]
+    fn what_nobody_sees_is_not_written_and_never_adds_up() {
+        // Dots come one by one round a letter that stays as it is, and light it more and more.
+        let mut moments = vec![letter('A', Ink::STONE)];
+        for (x, y) in (0..25).step_by(2).map(|n| (6 + n % 5, 6 + n / 5)) {
+            let mut grid = moments[moments.len() - 1].clone();
+            if (x, y) != (8, 8) {
+                grid.put(x, y, '·', Ink::CREAM, Ink::BLACK);
+            }
+            moments.push(grid);
+        }
+        moments.dedup_by(|a, b| a == b);
+        let (_, _, frames, flat) = decode(&encode(std::slice::from_ref(&moments)).unwrap());
+        assert_eq!(frames.len(), moments.len());
+        let palette: Vec<Rgb> = flat.chunks(3).map(|c| [c[0], c[1], c[2]]).collect();
+
+        let screen = Screen::new();
+        let (first, mut left_out) = (screen.shine(&moments[0]), 0);
+        let mut shown = vec![[0; 3]; PICTURE * PICTURE];
+        let mut nearests = vec![None; SHADES];
+        for (frame, moment) in frames.iter().zip(&moments) {
+            lay(frame, &flat, &mut shown);
+            for (at, (&shown, colour)) in shown.iter().zip(screen.shine(moment)).enumerate() {
+                let shade = shade(colour);
+                let best = *nearests[shade]
+                    .get_or_insert_with(|| palette[nearest(&palette, middle(shade))]);
+                if shown != best {
+                    left_out += usize::from(colour != first[at]);
+                    // Plain numbers, so that a looser rule fails here.
+                    let off = |from: Rgb| -> i32 {
+                        let channels = from.iter().zip(colour);
+                        channels
+                            .map(|(&f, c)| (i32::from(f) - i32::from(c)).pow(2))
+                            .sum()
+                    };
+                    assert!(
+                        off(shown) <= off(best) + 8 && off(shown) <= 200,
+                        "pixel {at}: {shown:?} for {colour:?}, best {best:?}"
+                    );
+                }
+                // The darkest glow and black are told apart.
+                assert!(colour != [0; 3] || shown == [0; 3], "pixel {at}: {shown:?}");
+            }
+        }
+        assert!(left_out > 0);
+
+        // A lit wall stands still while a dot comes beside it: its light changes, by too little.
+        let mut wall = letter('A', Ink::STONE);
+        wall.say(6, 8, "███", Ink::STONE, Ink::BLACK);
+        let mut dot = wall.clone();
+        dot.put(9, 8, '·', Ink::STONE, Ink::BLACK);
+        let lights = [&wall, &dot].map(|grid| screen.shine(grid));
+        let (_, _, frames, flat) = decode(&encode(&[vec![wall, dot]]).unwrap());
+        let palette: Vec<Rgb> = flat.chunks(3).map(|c| [c[0], c[1], c[2]]).collect();
+        let mut before = vec![[0; 3]; PICTURE * PICTURE];
+        lay(&frames[0], &flat, &mut before);
+        let mut after = before.clone();
+        lay(&frames[1], &flat, &mut after);
+        let on_wall = (330..350).flat_map(|y| (250..350).map(move |x| y * PICTURE + x));
+        let mut has_other_place = false;
+        for at in on_wall {
+            let [was, is] = [0, 1].map(|n| nearest(&palette, middle(shade(lights[n][at]))));
+            has_other_place |= was != is;
+            assert_eq!(before[at], after[at], "pixel {at}");
+        }
+        assert!(has_other_place);
     }
 
     #[test]
