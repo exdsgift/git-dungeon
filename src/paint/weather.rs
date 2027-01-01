@@ -199,9 +199,12 @@ fn bank(seed: i64, x: f64, y: f64) -> f64 {
     row(0) * (1.0 - dy) + row(1) * dy
 }
 
-/// Only what is near a lamp keeps its colours, with what shines by itself; fireflies come and go.
-fn night(grid: &mut Grid, map: &Map, seed: i64, taken: &Cells, lamps: &[(i32, i32)], t: usize) {
-    for (x, y) in inside() {
+/// Takes the day from these cells, as far as they are inside the frame. Only what is near a lamp keeps its
+/// colours, with what shines by itself.
+pub fn dusk(grid: &mut Grid, mut cells: Cells, lamps: &[(i32, i32)]) {
+    let is_inside = 1..SIDE - 1;
+    cells.retain(|(x, y)| is_inside.contains(x) && is_inside.contains(y));
+    for (x, y) in cells {
         let near = |&(lx, ly): &(i32, i32)| (x - lx).pow(2) + (y - ly).pow(2) <= 5;
         if lamps.iter().any(near) {
             continue;
@@ -215,6 +218,11 @@ fn night(grid: &mut Grid, map: &Map, seed: i64, taken: &Cells, lamps: &[(i32, i3
             _ => ink,
         });
     }
+}
+
+/// It is dark but for the lamps, and fireflies come and go.
+fn night(grid: &mut Grid, map: &Map, seed: i64, taken: &Cells, lamps: &[(i32, i32)], t: usize) {
+    dusk(grid, inside().collect(), lamps);
     let grounds = [Letter::Ground, Letter::Path, Letter::Wood].map(|letter| map.cells(letter));
     let grounds = grounds.concat();
     if grounds.is_empty() {

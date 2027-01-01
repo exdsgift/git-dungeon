@@ -1,6 +1,6 @@
 //! A project as a place seen from above.
 
-use super::{Hero, Scene};
+use super::{Hero, Scene, common};
 use crate::grid::Grid;
 use crate::paint::{self, LOOP};
 use crate::palette::Ink;
@@ -102,7 +102,11 @@ fn moment(
         paint::creature(&mut grid, x, y, glyph, ink, step);
     }
     // The frame comes last, over the feet of whoever stands in the bottom row.
-    super::common(&mut grid, &place.common, scope, t);
+    common::pictures(&mut grid, &place.common, scope, t);
+    if weather == Weather::Night {
+        paint::dusk(&mut grid, common::pictured(&place.common, t), &lamps);
+    }
+    common::words(&mut grid, &place.common, scope, t);
     grid
 }
 
@@ -240,15 +244,33 @@ mod tests {
             let taken: Cells = figures.iter().flat_map(|&(x, y)| shadow(x, y)).collect();
             assert_eq!(taken.len(), 3 * figures.len(), "{name}");
             // Nor behind a picture, which is drawn over them.
-            for art in &place.common.art {
-                for (y, row) in (art.at.1..).zip(&art.rows) {
-                    let marks = (art.at.0..).zip(row);
-                    for (x, _) in marks.filter(|(_, mark)| mark.glyph != ' ') {
-                        assert!(!taken.contains(&(x, y)), "{name}: {x}, {y} is covered");
-                    }
-                }
+            for t in 0..LOOP {
+                let pictured = common::pictured(&place.common, t);
+                let covered: Vec<_> = pictured.intersection(&taken).collect();
+                assert!(covered.is_empty(), "{name}, {t}: {covered:?}");
             }
         }
+    }
+
+    #[test]
+    fn at_night_the_houses_are_dark_and_their_windows_lit() {
+        let (snapshot, repo) = (Snapshot::example(), repo("atlas", 3, 0));
+        let village = &places()["village"];
+        let at = |weather| moment(village, weather, &scope(&snapshot, &repo), &[], &HERO, 0);
+        let (day, night) = (at(Weather::Clear), at(Weather::Night));
+        for (x, y, lit, dark) in [
+            // A wall and its roof, the roof of another house, and a lit window.
+            (3, 12, ('█', Ink::PINE), ('█', Ink::PINE)),
+            (3, 11, ('█', Ink::MOSS), ('█', Ink::PINE)),
+            (12, 1, ('◣', Ink::WOOD), ('◣', Ink::DUSK)),
+            (2, 13, ('□', Ink::GOLD), ('□', Ink::GOLD)),
+        ] {
+            let seen = [&day, &night].map(|grid| grid.get(x, y).unwrap());
+            let wanted = [lit, dark].map(|(glyph, ink)| (shape(glyph).unwrap().index, ink));
+            assert_eq!(seen.map(|cell| (cell.glyph, cell.ink)), wanted, "{x}, {y}");
+        }
+        // The title on the frame is not in the dark.
+        assert!((0..16).all(|x| day.get(x, 0) == night.get(x, 0)));
     }
 
     /// Stars, open issues and agents are those of the approved screens; `-full` shows every spot

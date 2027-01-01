@@ -255,6 +255,10 @@ grounds = ["    ", " nn "]
 
 `inks` and `grounds` have as many rows as `glyphs`, each as long.
 
+In a place the pictures go dark at [night](configuration.md#encounters-and-weather) with all the rest, but for what
+is near you. Gold, cream, pink, white, ice, green and violet stay as they are: good for a lit window. No rain, snow or
+fog lies on them.
+
 With `beat` a picture moves or changes: one block for each beat, with the same number of beats and the
 same `every`. This flame jumps up and down:
 

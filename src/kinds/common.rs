@@ -1,17 +1,41 @@
 //! What every screen says in its file: its frame and title, and pictures and texts.
 
 use crate::grid::{Grid, SIDE, columns, letters, start};
-use crate::paint;
+use crate::paint::{self, Cells};
 use crate::palette::Ink;
 use crate::screen::{Art, Common, Text};
 use crate::slots::Scope;
 
 /// Draws the frame of a screen, then its pictures, its texts and its title over it.
 pub fn common(grid: &mut Grid, common: &Common, scope: &Scope, t: usize) {
+    pictures(grid, common, scope, t);
+    words(grid, common, scope, t);
+}
+
+/// The frame, and the pictures over it.
+pub fn pictures(grid: &mut Grid, common: &Common, scope: &Scope, t: usize) {
     paint::border(grid, (0, 0), (SIDE, SIDE), Ink::KHAKI);
     for one in &common.art {
         art(grid, one, (0, 0), scope, t);
     }
+}
+
+/// The cells that the pictures cover at a moment.
+pub fn pictured(common: &Common, t: usize) -> Cells {
+    let shown = common.art.iter().filter(|art| is_its_beat(art, t));
+    let cells = shown.flat_map(|art| {
+        let rows = (art.at.1..).zip(&art.rows);
+        rows.flat_map(|(y, row)| {
+            let marks = (art.at.0..).zip(row);
+            let marks = marks.filter(|(_, mark)| mark.glyph != ' ');
+            marks.map(move |(x, _)| (x, y))
+        })
+    });
+    cells.collect()
+}
+
+/// The texts, and the title on the frame.
+pub fn words(grid: &mut Grid, common: &Common, scope: &Scope, t: usize) {
     for one in &common.text {
         text(grid, one, (0, 0), scope, t);
     }
@@ -21,10 +45,14 @@ pub fn common(grid: &mut Grid, common: &Common, scope: &Scope, t: usize) {
     paint::header(grid, title, common.sign, count);
 }
 
+fn is_its_beat(art: &Art, t: usize) -> bool {
+    let (nth, beats) = art.beat;
+    t / art.every % beats == nth - 1
+}
+
 /// Draws a picture, whose place is counted from `corner`, if it is its beat.
 pub fn art(grid: &mut Grid, art: &Art, corner: (i32, i32), scope: &Scope, t: usize) {
-    let (nth, beats) = art.beat;
-    if t / art.every % beats != nth - 1 {
+    if !is_its_beat(art, t) {
         return;
     }
     let flicker = paint::flicker(&art.flicker, t);

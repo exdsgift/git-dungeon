@@ -27,6 +27,8 @@ All notable changes to git-dungeon are recorded here, following
 - The pictures are lighter, by 14 to 16 percent: the games of the example go from 3.5 to 3.7 MB
   down to 3.0 to 3.2. The glow round what moves is drawn again only where one could see the
   difference.
+- At night the pictures of a place go dark as the rest does. Bright colours, such as the gold of a
+  lit window, stay.
 
 ## [0.2.0] - 2026-12-31
 
