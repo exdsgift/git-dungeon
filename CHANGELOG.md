@@ -6,6 +6,11 @@ All notable changes to git-dungeon are recorded here, following
 
 ## [Unreleased]
 
+### Changed
+
+- The pictures are lighter, by 11 to 16 percent: a game of the example goes from about 3.7 to
+  3.2 MB. The glow round what moves is drawn again only where one could see the difference.
+
 ## [0.2.0] - 2026-12-31
 
 The game follows your work more closely, and is another one each day. What your week was like
