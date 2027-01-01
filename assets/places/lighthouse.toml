@@ -1,0 +1,58 @@
+kind = "place"
+title = "{repo.name}"
+count = "{repo.stars}"
+sign = "★"
+wall = ["stone", "ash", "ash"]
+floor = "navy"
+trees = ["ink", "dusk", "moss", "pine", "ink", "dusk"]
+seed = 31
+map = """
+tttt........~~
+ttt.........~~
+t...........~~
+t..........~~~
+tt.!.......~~~
+t..........~~~
+.&........~~~~
+....##D###~~~~
+..!.##D###~~~~
+......:..~~~~~
+..&..@:..~~~~~
+~~......~~~~~~
+~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~
+"""
+
+[[art]]
+at = [7, 1]
+glyphs = [" ▲ ", "▐◉▌", "▀▀▀", "▐█▌", "▐█▌", "🭅█🭐", "🭅█🭐"]
+inks   = [" r ", "wgw", "hhs", "yyh", "rru", "yyh", "rru"]
+grounds = ["   ", "   ", " y ", "   ", "   ", "   ", "   "]
+
+# Its light goes round.
+[[art]]
+at = [4, 1]
+glyphs = ["─  ", " ──", "─  "]
+inks = ["w  ", " gg", "w  "]
+every = 12
+beat = [1, 4]
+
+[[art]]
+at = [6, 1]
+glyphs = ["╲   ╱"]
+ink = "gold"
+every = 12
+beat = [2, 4]
+
+[[art]]
+at = [10, 1]
+glyphs = ["  ─", "── ", "  ─"]
+inks = ["  w", "gg ", "  w"]
+every = 12
+beat = [3, 4]
+
+# A boat on the shore, where the ground behind it is black in any weather.
+[[art]]
+at = [8, 10]
+glyphs = ["◢ ", "█◤"]
+inks = ["W ", "ww"]

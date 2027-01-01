@@ -1,5 +1,6 @@
 name = "Tangle"
 ink = "cream"
+arena = "forge"
 
 [[pose]]
 glyphs = ['◉ ◉', '║╔╝', '╠╬╣', '╚╬╗']

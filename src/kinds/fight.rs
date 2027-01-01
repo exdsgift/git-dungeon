@@ -679,6 +679,7 @@ mod tests {
 
     #[test]
     fn every_foe_stands_in_its_room() {
+        let library = Library::load(None).unwrap();
         // The row of the name and those of the foe, in the middle of a day of rest.
         let expected = [
             (
@@ -751,68 +752,133 @@ mod tests {
                 "legacy",
                 [
                     "│🭽🭽🭽🭽 │Legacy ││",
-                    "││ │        │ ││",
-                    "││🮏│    ♖  ⟁│ ││",
-                    "││🮎    🭋☠🭀   🝚││",
-                    "││🮎 ∙• ╚═╝ •  ││",
-                    "│ 🮎    🭅✕🭐     │",
+                    "│╔═╗        ╔═╗│",
+                    "│║▥║    ♖  ⟁║▥║│",
+                    "│║▥║   🭋☠🭀  ║▥║│",
+                    "│◢█◣   ╚═╝  ◢█◣│",
+                    "│█+█   🭅✕🭐  █+█│",
+                ],
+            ),
+            (
+                "loop",
+                [
+                    "│🭽🭽🭽🭽 │ Loop  ││",
+                    "│║∙║        ┬─┬│",
+                    "│║ ║  ◢██▓◣ ⊤ ⟎│",
+                    "│║▒║  █   █    │",
+                    "│◢█◣  ▓   •    │",
+                    "│█▀▀◣ ◥█▓█♦ ▄▄▄│",
+                ],
+            ),
+            (
+                "null",
+                [
+                    "│🭽🭽🭽🭽 │ Null  ││",
+                    "│╔═╗        ╔═╗│",
+                    "│║▥║  🭽   🭾 ║▥║│",
+                    "│║▥║  ▏◉ ◉  ║▥║│",
+                    "│◢█◣      ▕ ◢█◣│",
+                    "│█+█  🭼▁ ▁  █+█│",
                 ],
             ),
             (
                 "overdue",
                 [
                     "│🭽🭽🭽🭽 │Overdue││",
-                    "││ │        ││││",
-                    "││🮏│   ▲ ⋱  │ ││",
-                    "││🮎   🭋☠🭀│   🝚││",
-                    "││🮎⌂∙•◢▓◣│ •† ││",
-                    "│ 🮎   ▼ ▼│     │",
+                    "│╔═╗        ╔═╗│",
+                    "│║▥║   ▲ ⋱  ║▥║│",
+                    "│║▥║  🭋☠🭀│  ║▥║│",
+                    "│◢█◣  ◢▓◣│  ◢█◣│",
+                    "│█+█  ▼ ▼│  █+█│",
                 ],
             ),
             (
                 "relapse",
                 [
                     "│🭽🭽🭽🭽 │Relapse││",
-                    "││ │        │ ││",
-                    "││🮏│  ◣▲ ▲◢ │ ││",
-                    "││🮎   ▓◉█◉▓  🝚││",
-                    "││🮎 ⟁• ◥▼◤ •⟁ ││",
-                    "│ 🮎    ◢▤◣     │",
+                    "│║∙║        ┬─┬│",
+                    "│║ ║  ◣▲ ▲◢ ⊤ ⟎│",
+                    "│║▒║  ▓◉█◉▓    │",
+                    "│◢█◣⟁  ◥▼◤  ⟁  │",
+                    "│█▀▀◣  ◢▤◣  ▄▄▄│",
                 ],
             ),
             (
                 "tangle",
                 [
                     "│🭽🭽🭽🭽 │Tangle ││",
-                    "││ │⚱     ⚱⊶│ ││",
-                    "││🮏│   ◉ ◉  │ ││",
-                    "││🮎    ║╔╝   🝚││",
-                    "││🮎 ∙• ╠╬╣ •  ││",
-                    "│ 🮎    ╚╬╗     │",
+                    "│║∙║⚱     ⚱⊶┬─┬│",
+                    "│║ ║   ◉ ◉  ⊤ ⟎│",
+                    "│║▒║   ║╔╝     │",
+                    "│◢█◣   ╠╬╣     │",
+                    "│█▀▀◣  ╚╬╗  ▄▄▄│",
+                ],
+            ),
+            (
+                "timeout",
+                [
+                    "│🭽🭽🭽🭽 │Timeout││",
+                    "││ │        │ ││",
+                    "││🮏│  ◥•█•◤ │ ││",
+                    "││🮎    ◥█◤   🝚││",
+                    "││🮎 ∙• ◢∙◣ •  ││",
+                    "│ 🮎   ◢█▄█◣    │",
+                ],
+            ),
+            (
+                "zombie",
+                [
+                    "│🭽🭽🭽🭽 │Zombie ││",
+                    "│╔═╗        ╔═╗│",
+                    "│║▥║        ║▥║│",
+                    "│║▥║        ║▥║│",
+                    "│◢█◣    ▄▄▄ ◢█◣│",
+                    "│█+█  ▄▓•█• █+█│",
                 ],
             ),
         ];
+        assert!(library.foes.keys().eq(expected.iter().map(|one| one.0)));
         for (foe, [name, a, b, c, d, e]) in expected {
             println!("{foe}");
+            let [above, below, floor] = match library.foes[foe].arena.as_str() {
+                "forge" => ["│▔▔▔▔──  ──▔▔▔▔│", "│█⟁⟁█◥█████◤█═█│", "│█▒▒█ ◢███◣ ███│"],
+                "crypt" => ["│▔▔▔╲      ╱▔▔▔│", "│███◢▄▄▄▄▄▄◣███│", "│▓▓▓█▒▒☥☥▒▒█▓▓▓│"],
+                _ => ["│⋱╲ ──    ── ╱⋰│", "│  🭈🭆🮎▔▔🮎▔▔🭑🬽  │", "│🭈🭆██▒▒▒▒▒▒██🭑🬽│"],
+            };
             let rows = [
                 "┌──────────────┐",
                 "│🭽🭽🭽🭽▏┌───────┐│",
                 name,
                 "│▔▔▔  └───────┘│",
-                "│⋱╲ ──    ── ╱⋰│",
+                above,
                 a,
                 b,
                 c,
                 d,
                 e,
-                "│  🭈🭆🮎▔▔🮎▔▔🭑🬽  │",
-                "│🭈🭆██▒▒▒▒▒▒██🭑🬽│",
+                below,
+                floor,
                 "││⚇ ⌤ 🕱  │♡114││",
                 "││¨ ˆ ˆ  │₲ 23││",
                 "││ Rest  │    ││",
                 "└──────────────┘",
             ];
             looks(&scene(foe, &WEEK).frames[15], rows);
+        }
+    }
+
+    #[test]
+    fn the_sand_of_timeout_does_not_come_back() {
+        // Less than two fifths of a usual week: the foe stands to the end.
+        let (fight, Scene { frames }) = told("timeout", 100, [5, 5, 5, 5, 5, 5, 5], 2);
+        assert_eq!(
+            (fight.chapter, frames.len()),
+            (Chapter::Retreat, 7 * DAY + END)
+        );
+        let sand = |t: usize| [6, 9].map(|y| frames[t].get(8, y).unwrap().ink == Ink::GOLD);
+        assert_eq!(sand(0), [true, false]);
+        for t in 7 * DAY - 3..7 * DAY + END {
+            assert_eq!(sand(t), [false, true], "{t}");
         }
     }
 
@@ -848,6 +914,13 @@ mod tests {
             ("leak", 3, 7, 6, '∘', Ink::MOSS, Ink::BLACK),
             ("leak", 0, 7, 7, '•', Ink::BLACK, Ink::GREEN),
             ("depends", 15, 8, 6, '│', Ink::ASH, Ink::BLACK),
+            // The sand of Timeout runs out with the week.
+            ("timeout", 3, 8, 6, '█', Ink::GOLD, Ink::BLACK),
+            ("timeout", 63, 8, 6, '█', Ink::TEAL, Ink::BLACK),
+            ("timeout", 63, 8, 8, '█', Ink::GOLD, Ink::BLACK),
+            // The fire of the forge changes each day.
+            ("loop", 3, 2, 10, '⟁', Ink::GOLD, Ink::BLACK),
+            ("loop", 13, 2, 10, '⟁', Ink::PINK, Ink::BLACK),
         ] {
             let grid = &scene(foe, &WEEK).frames[t];
             assert_eq!(
@@ -879,6 +952,10 @@ mod tests {
             ),
             ("relapse", "Relapse", Ink::WINE, (6, 7), "▓◉█◉▓", "rgPgr"),
             ("tangle", "Tangle", Ink::CREAM, (7, 7), "║╔╝", "ygg"),
+            ("loop", "Loop", Ink::GREEN, (6, 9), "◥█▓█◤", "mmmmo"),
+            ("null", "Null", Ink::KHAKI, (6, 7), "▏◉ ◉▕", "sv vs"),
+            ("timeout", "Timeout", Ink::GOLD, (6, 9), "◢███◣", "ttttt"),
+            ("zombie", "Zombie", Ink::GREEN, (6, 8), "▀▀▓█▓", "GGIII"),
         ] {
             let grid = &scene(foe, &WEEK).frames[3];
             let start = 6 + (9 - name.len() as i32) / 2;

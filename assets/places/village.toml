@@ -1,0 +1,78 @@
+kind = "place"
+title = "{repo.name}"
+count = "{repo.stars}"
+sign = "★"
+floor = "dusk"
+trees = ["ink", "dusk", "moss", "olive", "ink", "dusk"]
+seed = 5
+map = """
+tt....tt.....t
+t.......t....t
+.......t......
+...,.....,....
+.!.,.....,.&..
+...,,,,,,,,...
+.ff.,...,..gg.
+.ff.,...,..gg.
+...,,,,,,,..!.
+......,.......
+......,.......
+......@,&.....
+......,.......
+ttt,,,,,,,,,tt
+"""
+
+[things]
+f = { glyph = "⸙", ink = "olive" }
+g = { glyph = "\"", ink = "moss" }
+
+# The well, then the houses.
+[[art]]
+at = [6, 6]
+glyphs = ["◢█◣", "│⊔│", "▐▄▌"]
+inks = ["cww", "wsw", "sss"]
+grounds = ["   ", "   ", " b "]
+
+[[art]]
+at = [2, 1]
+glyphs = ["◢██◣", "████", "█□▄█"]
+inks = ["rrrr", "uuuu", "cgkc"]
+grounds = ["    ", "    ", " cc "]
+
+[[art]]
+at = [10, 1]
+glyphs = ["◢█◣", "███", "▄□█"]
+inks = ["www", "ccc", "kgh"]
+grounds = ["   ", "   ", "hh "]
+
+[[art]]
+at = [1, 11]
+glyphs = ["◢██◣", "████", "█□▄█"]
+inks = ["mmmm", "pppp", "cgkc"]
+grounds = ["    ", "    ", " cc "]
+
+[[art]]
+at = [11, 11]
+glyphs = ["◢██◣", "████", "█▄□█"]
+inks = ["uuuu", "dddd", "ckgc"]
+grounds = ["    ", "    ", " cc "]
+
+# A chimney, and its smoke.
+[[art]]
+at = [2, 10]
+glyphs = ["▄"]
+ink = "clay"
+
+[[art]]
+at = [2, 9]
+glyphs = ["∙"]
+ink = "stone"
+every = 12
+beat = [1, 2]
+
+[[art]]
+at = [3, 9]
+glyphs = ["∘"]
+ink = "stone"
+every = 12
+beat = [2, 2]

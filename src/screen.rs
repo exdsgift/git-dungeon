@@ -41,6 +41,18 @@ const SHIPPED: &[(&str, &str)] = &[
         "places/cells.toml",
         include_str!("../assets/places/cells.toml"),
     ),
+    (
+        "places/lighthouse.toml",
+        include_str!("../assets/places/lighthouse.toml"),
+    ),
+    (
+        "places/mine.toml",
+        include_str!("../assets/places/mine.toml"),
+    ),
+    (
+        "places/village.toml",
+        include_str!("../assets/places/village.toml"),
+    ),
     ("rooms/hold.toml", include_str!("../assets/rooms/hold.toml")),
     (
         "rooms/arena.toml",
@@ -63,6 +75,15 @@ const SHIPPED: &[(&str, &str)] = &[
         include_str!("../assets/rooms/cells.toml"),
     ),
     (
+        "rooms/lighthouse.toml",
+        include_str!("../assets/rooms/lighthouse.toml"),
+    ),
+    ("rooms/mine.toml", include_str!("../assets/rooms/mine.toml")),
+    (
+        "rooms/village.toml",
+        include_str!("../assets/rooms/village.toml"),
+    ),
+    (
         "titles/fire.toml",
         include_str!("../assets/titles/fire.toml"),
     ),
@@ -77,6 +98,14 @@ const SHIPPED: &[(&str, &str)] = &[
     (
         "fights/altar.toml",
         include_str!("../assets/fights/altar.toml"),
+    ),
+    (
+        "fights/forge.toml",
+        include_str!("../assets/fights/forge.toml"),
+    ),
+    (
+        "fights/crypt.toml",
+        include_str!("../assets/fights/crypt.toml"),
     ),
     (
         "foes/legacy.toml",
@@ -105,6 +134,16 @@ const SHIPPED: &[(&str, &str)] = &[
     (
         "foes/backlog.toml",
         include_str!("../assets/foes/backlog.toml"),
+    ),
+    (
+        "foes/timeout.toml",
+        include_str!("../assets/foes/timeout.toml"),
+    ),
+    ("foes/null.toml", include_str!("../assets/foes/null.toml")),
+    ("foes/loop.toml", include_str!("../assets/foes/loop.toml")),
+    (
+        "foes/zombie.toml",
+        include_str!("../assets/foes/zombie.toml"),
     ),
     ("rests/camp.toml", include_str!("../assets/rests/camp.toml")),
     ("rests/dawn.toml", include_str!("../assets/rests/dawn.toml")),
@@ -888,20 +927,21 @@ shine = true
     fn a_foe_is_fought_in_the_arena_it_names() {
         let dir = scratch("arenas");
         let in_a = |arena: &str| with(BUG, "ink = ", &format!("arena = \"{arena}\"\nink = "));
-        write(&dir, "fights/crypt.toml", ALTAR);
+        write(&dir, "fights/bridge.toml", ALTAR);
         let problems = |dir: &Path| {
             let found = Library::load(Some(dir)).unwrap_err().to_string();
             found.replace(&dir.display().to_string(), "dungeon")
         };
-        let unnamed = "dungeon/fights/crypt.toml: nothing would show it; write arena = \"crypt\" in \
+        let unnamed = "dungeon/fights/bridge.toml: nothing would show it; write arena = \"bridge\" in \
                        the file of a foe";
         assert_eq!(problems(&dir), unnamed);
-        write(&dir, "foes/typo.toml", in_a("cript"));
-        let unknown = "dungeon/foes/typo.toml, arena: \"cript\" is no arena; use altar, crypt";
+        write(&dir, "foes/typo.toml", in_a("bridje"));
+        let unknown = "dungeon/foes/typo.toml, arena: \"bridje\" is no arena; use altar, bridge, crypt, \
+                       forge";
         assert_eq!(problems(&dir), format!("{unnamed}\n{unknown}"));
-        write(&dir, "foes/typo.toml", in_a("crypt"));
+        write(&dir, "foes/typo.toml", in_a("bridge"));
         let library = Library::load(Some(&dir)).unwrap();
-        assert_eq!(library.foes["typo"].arena, "crypt");
+        assert_eq!(library.foes["typo"].arena, "bridge");
         // Whoever names none is fought where everybody was.
         assert_eq!(library.foes["bug"].arena, "altar");
         fs::remove_dir_all(dir).unwrap();
@@ -915,32 +955,39 @@ shine = true
             let found = Library::load(Some(&dir)).unwrap_err().to_string();
             found.replace(&dir.display().to_string(), "dungeon")
         };
-        let (bad_ink, unknown) = (
-            "dungeon/foes/b.toml, ink: \"sea\" is no colour",
-            "dungeon/foes/a.toml, arena: \"cript\" is no arena; use altar",
-        );
-        write(&dir, "foes/a.toml", in_a("cript"));
+        let bad_ink = "dungeon/foes/b.toml, ink: \"sea\" is no colour";
+        let unknown =
+            |arenas| format!("dungeon/foes/a.toml, arena: \"bridje\" is no arena; use {arenas}");
+        write(&dir, "foes/a.toml", in_a("bridje"));
         write(
             &dir,
             "foes/b.toml",
-            with(&in_a("crypt"), "\"wine\"", "\"sea\""),
+            with(&in_a("bridge"), "\"wine\"", "\"sea\""),
         );
         assert!(told().starts_with(bad_ink), "{}", told());
-        assert!(told().ends_with(unknown), "{}", told());
+        assert!(
+            told().ends_with(&unknown("altar, crypt, forge")),
+            "{}",
+            told()
+        );
         // The foe that cannot be read may be the one that names it.
-        write(&dir, "fights/crypt.toml", ALTAR);
-        assert!(told().ends_with(&format!("{unknown}, crypt")), "{}", told());
+        write(&dir, "fights/bridge.toml", ALTAR);
+        assert!(
+            told().ends_with(&unknown("altar, bridge, crypt, forge")),
+            "{}",
+            told()
+        );
         assert!(!told().contains("nothing would show it"), "{}", told());
         write(&dir, "foes/b.toml", [0xff, 0xfe]);
         assert!(!told().contains("nothing would show it"), "{}", told());
         // Nor is an arena missing because its own file is wrong.
-        write(&dir, "foes/a.toml", in_a("crypt"));
-        write(&dir, "foes/b.toml", in_a("crypt"));
+        write(&dir, "foes/a.toml", in_a("bridge"));
+        write(&dir, "foes/b.toml", in_a("bridge"));
         for wrong in [&b"kind = 1"[..], &[0xff, 0xfe]] {
-            write(&dir, "fights/crypt.toml", wrong);
+            write(&dir, "fights/bridge.toml", wrong);
             assert_eq!(told().lines().count(), 1, "{}", told());
             assert!(
-                told().starts_with("dungeon/fights/crypt.toml"),
+                told().starts_with("dungeon/fights/bridge.toml"),
                 "{}",
                 told()
             );
@@ -951,9 +998,9 @@ shine = true
     #[test]
     fn a_shipped_arena_may_be_left_without_foes() {
         let dir = scratch("no-altar");
-        write(&dir, "fights/crypt.toml", ALTAR);
+        write(&dir, "fights/bridge.toml", ALTAR);
         for name in shipped("foes") {
-            let foe = with(BUG, "ink = ", "arena = \"crypt\"\nink = ");
+            let foe = with(BUG, "ink = ", "arena = \"bridge\"\nink = ");
             write(&dir, &format!("foes/{name}.toml"), foe);
         }
         Library::load(Some(&dir)).unwrap();

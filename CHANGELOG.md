@@ -6,6 +6,22 @@ All notable changes to git-dungeon are recorded here, following
 
 ## [Unreleased]
 
+### Added
+
+- Three more places, each with its drawn room: `lighthouse`, on a rock by the sea, `mine`, in
+  a hillside with its rails and a cart, and `village`, four houses round a well. A project
+  that has a place keeps it; `[places]` in `dungeon.toml` gives it another.
+- Four more foes, for fourteen in all: Timeout, an hourglass whose sand runs out with the
+  week, Null, which is hardly there, Loop, a snake that bites its tail, and Zombie, the
+  process that will not end. As the foes are more, the first game after the update may have
+  another foe of the week.
+- Two more rooms for the fight: `forge`, where Loop, Relapse and Tangle are fought, and
+  `crypt`, for Legacy, Null, Overdue and Zombie. The others stay at the altar. If you have a
+  room named `forge` or `crypt` in `dungeon/fights`, these foes now come to yours.
+- Files of your own named as the new ones keep taking their place. In `show`, a short name such
+  as `mine` now means the place: if you have a room or a foe of that name, write `rooms/mine` or
+  `foes/mine`.
+
 ### Changed
 
 - The pictures are lighter, by 14 to 16 percent: the games of the example go from 3.5 to 3.7 MB

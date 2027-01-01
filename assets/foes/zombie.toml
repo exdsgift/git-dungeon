@@ -1,0 +1,25 @@
+name = "Zombie"
+ink = "green"
+every = 5
+arena = "crypt"
+
+# It loses an arm, then all the rest, and the next day it is up again.
+[[pose]]
+glyphs = ['  ▄▄▄', '  ◉█•', '▀▀▓█▓', '  ▌ ▐']
+inks   = ['  GGG', '  yGk', 'GGIII', '  w w']
+grounds = ['  uuu', '  k G', '     ', '     ']
+
+[[pose]]
+glyphs = ['  ▄▄▄', '  ◉█•', '  ▓█▓', '▄ ▌ ▐']
+inks   = ['  GGG', '  yGk', '  III', 'G w w']
+grounds = ['  uuu', '  k G', '     ', '     ']
+
+[[pose]]
+glyphs = ['  ▄▄▄', '  ◉█•', '▀▀▓█▓', '  ▐ ▌']
+inks   = ['  GGG', '  yGk', 'GGIII', '  w w']
+grounds = ['  uuu', '  k G', '     ', '     ']
+
+[[pose]]
+glyphs = ['     ', '     ', '  ▄▄▄', '▄▓•█•']
+inks   = ['     ', '     ', '  GGG', 'GIkGk']
+grounds = ['     ', '     ', '  uuu', '  G G']

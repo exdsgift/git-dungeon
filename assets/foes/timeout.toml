@@ -1,0 +1,55 @@
+name = "Timeout"
+ink = "gold"
+every = 10
+
+# A pose a day: on the seventh its sand has run out.
+[[pose]]
+glyphs = ['◥•█•◤', ' ◥█◤ ', ' ◢∙◣ ', '◢███◣']
+inks   = ['gkgkg', ' ggg ', ' tgt ', 'ttttt']
+grounds = [' g g ', '     ', '  t  ', '     ']
+
+[[pose]]
+glyphs = ['◥•█•◤', ' ◥█◤ ', ' ◢∙◣ ', '◢█▄█◣']
+inks   = ['gkgkg', ' ggg ', ' tgt ', 'ttgtt']
+grounds = [' g g ', '     ', '  t  ', '  t  ']
+
+[[pose]]
+glyphs = ['◥•▄•◤', ' ◥█◤ ', ' ◢∙◣ ', '◢█▄█◣']
+inks   = ['tkgkt', ' ggg ', ' tgt ', 'ttgtt']
+grounds = [' gtg ', '     ', '  t  ', '  t  ']
+
+[[pose]]
+glyphs = ['◥•▄•◤', ' ◥█◤ ', ' ◢∙◣ ', '◢▄█▄◣']
+inks   = ['tkgkt', ' ggg ', ' tgt ', 'tgggt']
+grounds = [' gtg ', '     ', '  t  ', ' t t ']
+
+[[pose]]
+glyphs = ['◥•█•◤', ' ◥█◤ ', ' ◢∙◣ ', '◢▄█▄◣']
+inks   = ['tktkt', ' ggg ', ' tgt ', 'tgggt']
+grounds = [' t t ', '     ', '  t  ', ' t t ']
+
+[[pose]]
+glyphs = ['◥•█•◤', ' ◥▄◤ ', ' ◢▄◣ ', '◢███◣']
+inks   = ['tktkt', ' tgt ', ' tgt ', 'ggggg']
+grounds = [' t t ', '  t  ', '  t  ', '     ']
+
+[[pose]]
+glyphs = ['◥•█•◤', ' ◥█◤ ', ' ◢█◣ ', '◢███◣']
+inks   = ['tktkt', ' ttt ', ' ggg ', 'ggggg']
+grounds = [' t t ', '     ', '     ', '     ']
+
+# It stays so while the fight ends, which takes up to 26 moments more.
+[[pose]]
+glyphs = ['◥•█•◤', ' ◥█◤ ', ' ◢█◣ ', '◢███◣']
+inks   = ['tktkt', ' ttt ', ' ggg ', 'ggggg']
+grounds = [' t t ', '     ', '     ', '     ']
+
+[[pose]]
+glyphs = ['◥•█•◤', ' ◥█◤ ', ' ◢█◣ ', '◢███◣']
+inks   = ['tktkt', ' ttt ', ' ggg ', 'ggggg']
+grounds = [' t t ', '     ', '     ', '     ']
+
+[[pose]]
+glyphs = ['◥•█•◤', ' ◥█◤ ', ' ◢█◣ ', '◢███◣']
+inks   = ['tktkt', ' ttt ', ' ggg ', 'ggggg']
+grounds = [' t t ', '     ', '     ', '     ']

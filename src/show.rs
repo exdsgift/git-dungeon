@@ -686,16 +686,17 @@ mod tests {
     use std::fs;
     use std::time::Instant;
 
-    /// A place with its room for each project of the example, and some foes. What comes with the
+    /// A place for each project of the example, and some foes. What comes with the
     /// program besides them, now or later, does not change what is tested here.
     const PLACES: [&str; 6] = ["arena", "cells", "garden", "hold", "ruins", "tower"];
     const FOES: [&str; 3] = ["bug", "flaky", "leak"];
 
     fn library() -> Library {
         let mut library = Library::load(None).unwrap();
-        let some = |name: &String| PLACES.contains(&name.as_str());
-        library.places.retain(|name, _| some(name));
-        library.rooms.retain(|name, _| some(name));
+        // All the rooms stay: a game takes one of them by chance.
+        library
+            .places
+            .retain(|name, _| PLACES.contains(&name.as_str()));
         library.foes.retain(|name, _| FOES.contains(&name.as_str()));
         library
     }
@@ -1941,7 +1942,7 @@ mod tests {
         fn every_fight_is_light() {
             let foes = Library::load(None).unwrap().foes.into_keys();
             weigh_each(foes.map(|name| format!("foes/{name}")), &filled(99));
-            // The largest one in some of its looks, with the strongest aura, up to a triumph and its loot.
+            // The heaviest one in some of its looks, with the strongest aura, up to a triumph and its loot.
             let mut long = filled(99);
             let last = long.days.len() - 8;
             long.days[last..].iter_mut().for_each(|day| day.count = 99);
@@ -1949,8 +1950,8 @@ mod tests {
             come.streak = 365;
             long.progress = Some(come);
             for turn in 1..=4 {
-                let backlog = owned(&["foes/backlog"]);
-                weigh(&backlog, turn, &Config::default(), &long, SCREEN);
+                let heaviest = owned(&["foes/loop"]);
+                weigh(&heaviest, turn, &Config::default(), &long, SCREEN);
             }
         }
 
@@ -2032,7 +2033,7 @@ mod tests {
             }
         }
 
-        /// The usual game with the heaviest of all that chance may bring, and the largest foe burst by a
+        /// The usual game with the heaviest of all that chance may bring, and the heaviest foe burst by a
         /// whole year of streak.
         #[test]
         #[ignore = "encodes eleven games, best in release"]
@@ -2071,14 +2072,14 @@ mod tests {
             let games = games.chain(clear.map(|two| (Weather::Clear, two)));
             for (sky, two) in games {
                 let mut slides = slides(show, 1, &library, &snapshot);
-                let mut places = ["arena", "ruins"].into_iter();
+                let mut places = ["arena", "hold"].into_iter();
                 for slide in &mut slides {
                     match slide {
                         Slide::Place { place, weather, .. } => {
                             *place = places.next().unwrap().to_owned();
                             *weather = sky;
                         }
-                        Slide::Fight(foe) => *foe = "backlog".to_owned(),
+                        Slide::Fight(foe) => *foe = "loop".to_owned(),
                         _ => {}
                     }
                 }

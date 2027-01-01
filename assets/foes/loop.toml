@@ -1,0 +1,75 @@
+name = "Loop"
+ink = "green"
+every = 5
+arena = "forge"
+
+# It bites its tail, and goes round one cell a pose.
+[[pose]]
+glyphs = ['◢██•♦', '█   █', '▓   ▓', '◥█▓█◤']
+inks   = ['GGGkg', 'G   o', 'G   o', 'mmmmo']
+grounds = ['   G ', '     ', '     ', '     ']
+
+[[pose]]
+glyphs = ['◢██▓•', '█   ♦', '▓   ▓', '◥█▓█◤']
+inks   = ['GGGGk', 'G   g', 'm   o', 'mmmoo']
+grounds = ['    G', '     ', '     ', '     ']
+
+[[pose]]
+glyphs = ['◢██▓◣', '█   •', '▓   ♦', '◥█▓█◤']
+inks   = ['GGGGG', 'm   k', 'm   g', 'mmooo']
+grounds = ['     ', '    G', '     ', '     ']
+
+[[pose]]
+glyphs = ['◢██▓◣', '█   █', '▓   •', '◥█▓█♦']
+inks   = ['mGGGG', 'm   G', 'm   k', 'mooog']
+grounds = ['     ', '     ', '    G', '     ']
+
+[[pose]]
+glyphs = ['◢██▓◣', '█   █', '▓   ▓', '◥█▓♦•']
+inks   = ['mmGGG', 'm   G', 'm   G', 'ooogk']
+grounds = ['     ', '     ', '     ', '    G']
+
+[[pose]]
+glyphs = ['◢██▓◣', '█   █', '▓   ▓', '◥█♦•◤']
+inks   = ['mmmGG', 'm   G', 'o   G', 'oogkG']
+grounds = ['     ', '     ', '     ', '   G ']
+
+[[pose]]
+glyphs = ['◢██▓◣', '█   █', '▓   ▓', '◥♦•█◤']
+inks   = ['mmmmG', 'o   G', 'o   G', 'ogkGG']
+grounds = ['     ', '     ', '     ', '  G  ']
+
+[[pose]]
+glyphs = ['◢██▓◣', '█   █', '▓   ▓', '♦•▓█◤']
+inks   = ['ommmm', 'o   G', 'o   G', 'gkGGG']
+grounds = ['     ', '     ', '     ', ' G   ']
+
+[[pose]]
+glyphs = ['◢██▓◣', '█   █', '♦   ▓', '•█▓█◤']
+inks   = ['oommm', 'o   m', 'g   G', 'kGGGG']
+grounds = ['     ', '     ', '     ', 'G    ']
+
+[[pose]]
+glyphs = ['◢██▓◣', '♦   █', '•   ▓', '◥█▓█◤']
+inks   = ['ooomm', 'g   m', 'k   m', 'GGGGG']
+grounds = ['     ', '     ', 'G    ', '     ']
+
+[[pose]]
+glyphs = ['♦██▓◣', '•   █', '▓   ▓', '◥█▓█◤']
+inks   = ['gooom', 'k   m', 'G   m', 'GGGGm']
+grounds = ['     ', 'G    ', '     ', '     ']
+
+[[pose]]
+glyphs = ['•♦█▓◣', '█   █', '▓   ▓', '◥█▓█◤']
+inks   = ['kgooo', 'G   m', 'G   m', 'GGGmm']
+grounds = ['G    ', '     ', '     ', '     ']
+
+[[pose]]
+glyphs = ['◢•♦▓◣', '█   █', '▓   ▓', '◥█▓█◤']
+inks   = ['Gkgoo', 'G   o', 'G   m', 'GGmmm']
+grounds = [' G   ', '     ', '     ', '     ']
+
+[[pose]]
+glyphs = ['◢█•♦◣', '█   █', '▓   ▓', '◥█▓█◤']
+inks   = ['GGkgo', 'G   o', 'G   o', 'Gmmmm']
+grounds = ['  G  ', '     ', '     ', '     ']

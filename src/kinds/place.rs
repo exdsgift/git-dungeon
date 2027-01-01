@@ -239,6 +239,15 @@ mod tests {
             let figures = [foes, agents, heroes].concat();
             let taken: Cells = figures.iter().flat_map(|&(x, y)| shadow(x, y)).collect();
             assert_eq!(taken.len(), 3 * figures.len(), "{name}");
+            // Nor behind a picture, which is drawn over them.
+            for art in &place.common.art {
+                for (y, row) in (art.at.1..).zip(&art.rows) {
+                    let marks = (art.at.0..).zip(row);
+                    for (x, _) in marks.filter(|(_, mark)| mark.glyph != ' ') {
+                        assert!(!taken.contains(&(x, y)), "{name}: {x}, {y} is covered");
+                    }
+                }
+            }
         }
     }
 
