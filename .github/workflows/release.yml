@@ -200,7 +200,11 @@ jobs:
           {
             echo "### Move \`$major_tag\` to \`$GITHUB_REF_NAME\`"
             echo
-            echo "As a repository admin, run:"
+            echo "First try the workflow that people call, as no job here can: in another repository,"
+            echo "run \`examples/profile-workflow.yml\` by hand, with \`play.yml@$GITHUB_REF_NAME\`"
+            echo "in place of \`play.yml@$major_tag\`."
+            echo
+            echo "Then, as a repository admin, run:"
             echo
             echo '```sh'
             echo "gh api --method PATCH repos/$GITHUB_REPOSITORY/git/refs/tags/$major_tag -f sha=$GITHUB_SHA -F force=true"

@@ -108,6 +108,12 @@ fn the_sheets_of_colours_and_characters_are_read() {
 }
 
 #[test]
+fn the_workflow_in_the_readme_is_the_example() {
+    let example = root("examples/profile-workflow.yml");
+    assert!(root("README.md").contains(&format!("\n```yaml\n{example}```\n")));
+}
+
+#[test]
 fn the_map_in_the_readme_is_the_one_of_the_tower() {
     let tower: Table = root("assets/places/tower.toml").parse().unwrap();
     let map = tower["map"].as_str().unwrap().replace('&', "&amp;");

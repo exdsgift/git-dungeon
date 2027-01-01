@@ -6,8 +6,20 @@ All notable changes to git-dungeon are recorded here, following
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-01
+
+If you copied the example workflow, replace it once with the
+[short one](https://github.com/exdsgift/git-dungeon#set-it-up): from then on you have nothing to
+copy again. Keep your own `cron` and `paths` and, under `with:`, only `login`, `config`, `screens`
+and `turn`, with quotes around a number; any other name there is an error. The long copy goes on
+working. Keep it if you use `token` or `output-dir`, another runner or steps of your own.
+
 ### Added
 
+- A workflow that others can call, `.github/workflows/play.yml`. It does what the example
+  workflow did: it brings back the last game, draws the next one and publishes it.
+- A guide for the picture outside a profile: on a website, in a portfolio or in another public
+  repository.
 - Three more places, each with its drawn room: `lighthouse`, on a rock by the sea, `mine`, in
   a hillside with its rails and a cart, and `village`, four houses round a well. A project
   that has a place keeps it; `[places]` in `dungeon.toml` gives it another.
@@ -24,6 +36,8 @@ All notable changes to git-dungeon are recorded here, following
 
 ### Changed
 
+- The example workflow is a few lines that call that one at `v0`, so its fixes reach you with each
+  release. The README shows it whole.
 - The pictures are lighter, by 14 to 16 percent: the games of the example go from 3.5 to 3.7 MB
   down to 3.0 to 3.2. The glow round what moves is drawn again only where one could see the
   difference.
@@ -205,6 +219,7 @@ without these changes.
 - A GitHub Action, and a workflow to copy that draws the next game every day and
   publishes it on a branch of its own, so the profile's history does not grow.
 
-[Unreleased]: https://github.com/exdsgift/git-dungeon/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/exdsgift/git-dungeon/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/exdsgift/git-dungeon/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/exdsgift/git-dungeon/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/exdsgift/git-dungeon/releases/tag/v0.1.0
