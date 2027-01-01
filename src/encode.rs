@@ -12,9 +12,9 @@ pub const MOMENT: u16 = 10;
 const CLEAR: u8 = 255;
 /// The place of pure black, the colour of the unlit glass.
 const BLACK: u8 = 254;
-/// How far a channel may be from its true value before the pixel is written again: one pixel in ten
-/// is further off than this anyway, for want of colours in the palette.
-const UNSEEN: u8 = 8;
+/// How much further than the best colour of the palette, as a squared distance, what is shown may be
+/// from the true one. With more, a whole area leans to one side.
+const UNSEEN: u32 = 8;
 
 /// Encodes the screens, each as its moments, one after the other as a GIF that repeats forever. There
 /// is at least one moment. Equal moments in a row become one longer frame. The first frame is whole;
@@ -50,11 +50,13 @@ pub fn encode(screens: &[Vec<Grid>]) -> Result<Vec<u8>, gif::EncodingError> {
     for (grid, delay) in shown {
         let lit = screen.shine(grid).into_iter().zip(&before);
         let now = lit.map(|(colour, &was)| {
+            let best = place(colour);
             // What is shown, not the colour it stood for: so small changes never add up.
-            if was != CLEAR && looks_like(palette[usize::from(was)], colour) {
+            let [shown, other] = [was, best].map(|place| palette[usize::from(place)]);
+            if was != CLEAR && is_as_good(shown, other, colour) {
                 was
             } else {
-                place(colour)
+                best
             }
         });
         let now: Vec<u8> = now.collect();
@@ -81,12 +83,13 @@ pub fn encode(screens: &[Vec<Grid>]) -> Result<Vec<u8>, gif::EncodingError> {
     encoder.into_inner()
 }
 
-/// Whether nobody sees that `shown` is not quite `colour`. In the dark the eye sees smaller changes, so
-/// the limit there is half the brightness: black and the faintest glow never pass for each other.
-fn looks_like(shown: Rgb, colour: Rgb) -> bool {
+/// Whether nobody sees that `shown` stands for `colour` in place of `best`. It is never off by more
+/// than half the brightness, so black and the faintest glow do not pass for each other.
+fn is_as_good(shown: Rgb, best: Rgb, colour: Rgb) -> bool {
     let brightest = colour.into_iter().fold(0, u8::max);
-    let most = UNSEEN.min(brightest / 2);
-    shown.iter().zip(colour).all(|(s, c)| s.abs_diff(c) <= most)
+    let mut channels = shown.iter().zip(colour);
+    channels.all(|(s, c)| s.abs_diff(c) <= brightest / 2)
+        && distance(shown, colour) <= distance(best, colour) + UNSEEN
 }
 
 /// The box [left, top, width, height] round the pixels that differ; one pixel if none do, since a
@@ -117,14 +120,16 @@ fn middle(shade: usize) -> Rgb {
     [12, 6, 0].map(|channel| (shade >> channel & 63) as u8 * 4 + 2)
 }
 
+/// The squared distance between two colours.
+fn distance(a: Rgb, b: Rgb) -> u32 {
+    let channels = a.iter().zip(b);
+    channels.map(|(a, b)| u32::from(a.abs_diff(b)).pow(2)).sum()
+}
+
 /// The place in the palette of the colour nearest to `colour`, the first one among equals.
 fn nearest(palette: &[Rgb], colour: Rgb) -> usize {
-    let distance = |known: Rgb| -> u32 {
-        let channels = known.iter().zip(colour);
-        channels.map(|(k, c)| u32::from(k.abs_diff(c)).pow(2)).sum()
-    };
     (0..palette.len())
-        .min_by_key(|&at| distance(palette[at]))
+        .min_by_key(|&at| distance(palette[at], colour))
         .expect("a palette has colours")
 }
 
@@ -355,15 +360,26 @@ mod tests {
         let screen = Screen::new();
         let (first, mut left_out) = (screen.shine(&moments[0]), 0);
         let mut shown = vec![[0; 3]; PICTURE * PICTURE];
+        let mut nearests = vec![None; SHADES];
         for (frame, moment) in frames.iter().zip(&moments) {
             lay(frame, &flat, &mut shown);
             for (at, (&shown, colour)) in shown.iter().zip(screen.shine(moment)).enumerate() {
-                let best = || palette[nearest(&palette, middle(shade(colour)))];
-                if looks_like(shown, colour) {
-                    left_out += usize::from(colour != first[at] && shown != best());
-                } else {
-                    // No colour of the palette is nearer.
-                    assert_eq!(shown, best(), "pixel {at} for {colour:?}");
+                let shade = shade(colour);
+                let best = *nearests[shade]
+                    .get_or_insert_with(|| palette[nearest(&palette, middle(shade))]);
+                if shown != best {
+                    left_out += usize::from(colour != first[at]);
+                    // Plain numbers, so that a looser rule fails here.
+                    let off = |from: Rgb| -> i32 {
+                        let channels = from.iter().zip(colour);
+                        channels
+                            .map(|(&f, c)| (i32::from(f) - i32::from(c)).pow(2))
+                            .sum()
+                    };
+                    assert!(
+                        off(shown) <= off(best) + 8 && off(shown) <= 200,
+                        "pixel {at}: {shown:?} for {colour:?}, best {best:?}"
+                    );
                 }
                 // The darkest glow and black are told apart.
                 assert!(colour != [0; 3] || shown == [0; 3], "pixel {at}: {shown:?}");
@@ -375,7 +391,7 @@ mod tests {
         let mut wall = letter('A', Ink::STONE);
         wall.say(6, 8, "███", Ink::STONE, Ink::BLACK);
         let mut dot = wall.clone();
-        dot.put(9, 8, '·', Ink::CREAM, Ink::BLACK);
+        dot.put(9, 8, '·', Ink::STONE, Ink::BLACK);
         let lights = [&wall, &dot].map(|grid| screen.shine(grid));
         let (_, _, frames, flat) = decode(&encode(&[vec![wall, dot]]).unwrap());
         let palette: Vec<Rgb> = flat.chunks(3).map(|c| [c[0], c[1], c[2]]).collect();
