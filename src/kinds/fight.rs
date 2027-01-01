@@ -868,6 +868,21 @@ mod tests {
     }
 
     #[test]
+    fn the_sand_of_timeout_does_not_come_back() {
+        // Less than two fifths of a usual week: the foe stands to the end.
+        let (fight, Scene { frames }) = told("timeout", 100, [5, 5, 5, 5, 5, 5, 5], 2);
+        assert_eq!(
+            (fight.chapter, frames.len()),
+            (Chapter::Retreat, 7 * DAY + END)
+        );
+        let sand = |t: usize| [6, 9].map(|y| frames[t].get(8, y).unwrap().ink == Ink::GOLD);
+        assert_eq!(sand(0), [true, false]);
+        for t in 7 * DAY - 3..7 * DAY + END {
+            assert_eq!(sand(t), [false, true], "{t}");
+        }
+    }
+
+    #[test]
     fn foes_and_their_room_have_their_inks() {
         for (foe, t, x, y, glyph, ink, ground) in [
             ("bug", 15, 6, 1, '┌', Ink::STONE, Ink::BLACK),

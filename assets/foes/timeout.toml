@@ -37,3 +37,19 @@ grounds = [' t t ', '  t  ', '  t  ', '     ']
 glyphs = ['◥•█•◤', ' ◥█◤ ', ' ◢█◣ ', '◢███◣']
 inks   = ['tktkt', ' ttt ', ' ggg ', 'ggggg']
 grounds = [' t t ', '     ', '     ', '     ']
+
+# It stays so while the fight ends, which takes up to 26 moments more.
+[[pose]]
+glyphs = ['◥•█•◤', ' ◥█◤ ', ' ◢█◣ ', '◢███◣']
+inks   = ['tktkt', ' ttt ', ' ggg ', 'ggggg']
+grounds = [' t t ', '     ', '     ', '     ']
+
+[[pose]]
+glyphs = ['◥•█•◤', ' ◥█◤ ', ' ◢█◣ ', '◢███◣']
+inks   = ['tktkt', ' ttt ', ' ggg ', 'ggggg']
+grounds = [' t t ', '     ', '     ', '     ']
+
+[[pose]]
+glyphs = ['◥•█•◤', ' ◥█◤ ', ' ◢█◣ ', '◢███◣']
+inks   = ['tktkt', ' ttt ', ' ggg ', 'ggggg']
+grounds = [' t t ', '     ', '     ', '     ']
