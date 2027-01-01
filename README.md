@@ -23,7 +23,7 @@ places to explore, their open issues are skulls, the coding agents you work with
 your week is a fight. Every day it plays a new game, with your next two projects.
 
 <p align="center">
-  <img src="docs/game.gif" width="320" alt="A game: a title by the fire, the party with its levels, a tower on an island in the snow, its room where a star falls beside the chest, a fight won against Legacy, which leaves three pieces of loot, a garden in the snow, its room with a fountain, the spells and a map" />
+  <img src="docs/game.gif" width="320" alt="A game: a title by the fire, the party with its levels, a tower on an island in the snow, its room where a star falls beside the chest, a fight won against Loop in the forge, which leaves three pieces of loot, a village in the snow, its room with a fountain, the spells and a map" />
 </p>
 
 You do your work as always, and the game follows it:
@@ -197,14 +197,19 @@ Every project gets one of these, and keeps it while you work on it. You see it f
 
 <table>
   <tr>
-    <td align="center"><img src="docs/places/hold.png" width="260" alt="A stone keep in the woods, with a gate and a lake" /><br /><code>hold</code></td>
-    <td align="center"><img src="docs/places/arena.png" width="260" alt="A round arena with two banners" /><br /><code>arena</code></td>
-    <td align="center"><img src="docs/places/ruins.png" width="260" alt="Broken walls in a thick wood" /><br /><code>ruins</code></td>
+    <td align="center" width="33%"><img src="docs/places/hold.png" width="260" alt="A stone keep in the woods, with a gate and a lake" /><br /><code>hold</code></td>
+    <td align="center" width="33%"><img src="docs/places/arena.png" width="260" alt="A round arena with two banners" /><br /><code>arena</code></td>
+    <td align="center" width="33%"><img src="docs/places/ruins.png" width="260" alt="Broken walls in a thick wood" /><br /><code>ruins</code></td>
   </tr>
   <tr>
     <td align="center"><img src="docs/places/tower.png" width="260" alt="A tower on an island" /><br /><code>tower</code></td>
     <td align="center"><img src="docs/places/garden.png" width="260" alt="A red pavilion, two ponds with a bridge and a gate" /><br /><code>garden</code></td>
     <td align="center"><img src="docs/places/cells.png" width="260" alt="Three round green enclosures with an eye in each" /><br /><code>cells</code></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/places/lighthouse.png" width="260" alt="A striped lighthouse on a rock by the sea, its lamp lit, with a boat below" /><br /><code>lighthouse</code></td>
+    <td align="center"><img src="docs/places/mine.png" width="260" alt="A mine in a green hillside, with rails that come out of it and a cart of gold" /><br /><code>mine</code></td>
+    <td align="center"><img src="docs/places/village.png" width="260" alt="Four houses with lit windows round a well" /><br /><code>village</code></td>
   </tr>
 </table>
 
@@ -224,7 +229,7 @@ roots, ice, embers, and then caves again.
 ### Weather
 
 <p align="center">
-  <img src="docs/weather.gif" width="560" alt="Rain over a keep, snow over a tower on an island, fog over an arena and night over a garden" />
+  <img src="docs/weather.gif" width="560" alt="Rain over a keep, snow over a tower on an island, fog over an arena and night over a village, where the windows stay lit" />
 </p>
 
 Half of the games are clear. The others have rain, snow, fog or night over their places, and snow comes more
@@ -267,23 +272,24 @@ with a boat.
 ## Foes
 
 <p align="center">
-  <img src="docs/foes.gif" width="840" alt="The ten foes, Legacy, Bug, Flaky, Overdue, Leak, Tangle, Depends, Relapse, Clash and Backlog, each as it is and then in other colours, with something more such as horns or a crown, and an aura" />
+  <img src="docs/foes.gif" width="840" alt="The fourteen foes, Legacy, Bug, Flaky, Overdue, Timeout, Leak, Null, Tangle, Loop, Depends, Relapse, Clash, Zombie and Backlog, each as it is and then in other colours, with something more such as horns or a crown, and an aura" />
 </p>
 
-A new one comes each week. Legacy is the code nobody dares to touch, Flaky goes dark now and then, and Backlog
-eats everything. The same foe may come back tomorrow in other colours, with a crown, horns or little ones at its
-feet.
+A new one comes each week. Legacy is the code nobody dares to touch, Flaky goes dark now and then, Loop
+bites its tail, and Zombie will not end. The same foe may come back tomorrow in other colours, with a crown,
+horns or little ones at its feet.
 
-You and your first two agents fight it over the last seven whole days. Each day strikes with its contributions,
-the best one hardest, and how it ends depends on what your weeks are like:
+It waits at an altar, in a crypt or in a forge. You and your first two agents fight it over the last seven whole
+days. Each day strikes with its contributions, the best one hardest, and how it ends depends on what your weeks
+are like:
 
 <p align="center">
-  <img src="docs/week.gif" width="840" alt="Three fights. Triumph: Bug bursts and leaves three pieces of loot. Won: Flaky falls and leaves one. Retreat: Backlog still stands, and the party is in one piece" />
+  <img src="docs/week.gif" width="840" alt="Three fights. Triumph, at the altar: Timeout bursts and leaves three pieces of loot. Won, in the forge: Relapse falls and leaves one. Retreat, in the crypt: Zombie still stands, and the party is in one piece" />
 </p>
 
 | Your week, beside your usual one | What happens                                                             |
 | -------------------------------- | ------------------------------------------------------------------------ |
-| Half as much again, or more      | **Triumph.** The foe bursts, and leaves three pieces of loot on the altar |
+| Half as much again, or more      | **Triumph.** The foe bursts, and leaves three pieces of loot             |
 | About the same                   | **Victory.** The foe falls, and often leaves a piece of loot. So it does if you are new, or did nothing in most of the eight weeks before |
 | Less than two fifths             | **Retreat.** The foe stands, and everybody leaves in one piece           |
 | Less than a fifth, or nothing    | **Rest.** No fight, but one of the six scenes below, another one in each game |
