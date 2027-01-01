@@ -6,6 +6,8 @@ All notable changes to git-dungeon are recorded here, following
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-01
+
 If you copied the example workflow, replace it once with the
 [short one](https://github.com/exdsgift/git-dungeon#set-it-up): from then on you have nothing to
 copy again. Keep your own `cron` and `paths` and, under `with:`, only `login`, `config`, `screens`
@@ -217,6 +219,7 @@ without these changes.
 - A GitHub Action, and a workflow to copy that draws the next game every day and
   publishes it on a branch of its own, so the profile's history does not grow.
 
-[Unreleased]: https://github.com/exdsgift/git-dungeon/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/exdsgift/git-dungeon/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/exdsgift/git-dungeon/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/exdsgift/git-dungeon/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/exdsgift/git-dungeon/releases/tag/v0.1.0
