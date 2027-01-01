@@ -445,10 +445,16 @@ A day lasts 10 moments and the seven 70; the end takes 26, from the last blow th
 A file in `dungeon/fights`, with `kind = "fight"`, holds only what
 [every screen](#what-every-screen-says) can say. Its pictures and texts stand behind the foe and all
 that the program draws. Leave free the cells of the two boxes at the bottom, rows 12 to 14: the party goes in
-columns 2 to 8 and the numbers in 10 to 13, over what is there. The [shipped one](../assets/fights/altar.toml) is a good start.
+columns 2 to 8 and the numbers in 10 to 13, over what is there. Three come with git-dungeon, and the first is a good start:
 
-Call it `altar.toml` and it takes the place of the shipped one, for every foe that names no other. With a
-name of its own, as `crypt.toml`, it is one more: write `arena = "crypt"` in the files of the foes that are
+| Room                                   | Who is fought there                                                                |
+| -------------------------------------- | ---------------------------------------------------------------------------------- |
+| [`altar`](../assets/fights/altar.toml) | Backlog, Bug, Clash, Depends, Flaky, Leak, Timeout, and any foe that names no room |
+| [`crypt`](../assets/fights/crypt.toml) | Legacy, Null, Overdue, Zombie                                                      |
+| [`forge`](../assets/fights/forge.toml) | Loop, Relapse, Tangle                                                              |
+
+Call yours as one of them and it takes its place, for all the foes that are fought there. With a
+name of its own, as `bridge.toml`, it is one more: write `arena = "bridge"` in the files of the foes that are
 fought there, above their first `[[pose]]`. A room that no foe names is a mistake, as nothing would show it.
 
 ## Slots

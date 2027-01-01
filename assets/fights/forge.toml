@@ -1,0 +1,74 @@
+kind = "fight"
+
+[[art]]
+at = [1, 4]
+glyphs = [
+  "▔▔▔▔──  ──▔▔▔▔",
+  "║ ║        ┬─┬",
+  "║ ║        ⊤ ⟎",
+  "║ ║           ",
+  "◢█◣           ",
+  "█▀▀◣       ▄▄▄",
+  "█  █◥█████◤█═█",
+  "█▒▒█ ◢███◣ ███",
+  "│       │    │",
+  "│       │    │",
+  "│       │    │",
+]
+inks = [
+  "nnnnnn  nnnnnn",
+  "n n        nnn",
+  "n n        a a",
+  "n n           ",
+  "ddd           ",
+  "dddd       III",
+  "d  dssssssswaw",
+  "dwrd aaaaa www",
+  "a       a    a",
+  "a       a    a",
+  "a       a    a",
+]
+
+# The fire, and what goes up the chimney, change with each day, which lasts 10 moments. One ink alone keeps a
+# flame still.
+[[art]]
+at = [2, 10]
+glyphs = ["⟁"]
+flicker = ["gold"]
+every = 10
+beat = [1, 2]
+
+[[art]]
+at = [3, 10]
+glyphs = ["⟁"]
+flicker = ["pink"]
+every = 10
+beat = [1, 2]
+
+[[art]]
+at = [2, 10]
+glyphs = ["⟁"]
+flicker = ["pink"]
+every = 10
+beat = [2, 2]
+
+[[art]]
+at = [3, 10]
+glyphs = ["⟁"]
+flicker = ["gold"]
+every = 10
+beat = [2, 2]
+
+[[art]]
+at = [2, 6]
+glyphs = ["∙", "▒"]
+inks = ["r", "w"]
+every = 10
+beat = [1, 2]
+
+[[art]]
+at = [2, 5]
+glyphs = ["∙", " ", "▒"]
+inks = ["u", " ", "r"]
+every = 10
+beat = [2, 2]

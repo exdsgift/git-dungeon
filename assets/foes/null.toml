@@ -1,0 +1,17 @@
+name = "Null"
+ink = "khaki"
+every = 10
+arena = "crypt"
+
+# Some of its outline is always missing.
+[[pose]]
+glyphs = ['🭽▔ ▔🭾', '▏◉ ◉▕', '▏   ▕', '🭼▁ ▁🭿']
+inks   = ['sd ds', 'sv vs', 's   s', 'dd dd']
+
+[[pose]]
+glyphs = ['🭽   🭾', '▏◉ ◉ ', '    ▕', '🭼▁ ▁ ']
+inks   = ['s   s', 'sv v ', '    s', 'dd d ']
+
+[[pose]]
+glyphs = ['▔▔ ▔🭾', ' ◉ ◉▕', '▏    ', ' ▁ ▁🭿']
+inks   = ['dd ds', ' v vs', 'd    ', ' d dd']

@@ -1,0 +1,57 @@
+kind = "place"
+title = "{repo.name}"
+count = "{repo.stars}"
+sign = "★"
+wall = ["olive", "wood", "ash"]
+floor = "ink"
+trees = ["ink", "dusk", "moss", "olive", "ink", "dusk"]
+seed = 77
+map = """
+ttt...#####.tt
+tt..########.t
+t.############
+.#############
+.###nnn#######
+.###nrn#######
+..##nrn#####.t
+l....r......!.
+.&...r........
+.....r........
+.....cRRRRRRRR
+..&.@.....!...
+t............t
+ttt......ttttt
+"""
+
+[things]
+n = { glyph = " ", ink = "black" }
+r = { glyph = "╫", ink = "ash" }
+c = { glyph = "╙", ink = "ash" }
+R = { glyph = "╪", ink = "ash" }
+l = { glyph = "∵", ink = "gold" }
+
+# The timbers of the entrance and a lantern.
+[[art]]
+at = [4, 4]
+glyphs = ["╔═══╗", "║   ║", "║   ║", "║   ║"]
+ink = "wood"
+
+[[art]]
+at = [5, 5]
+glyphs = ["⟁"]
+ink = "gold"
+
+# The cart, full of ore.
+[[art]]
+at = [9, 9]
+glyphs = ["♦♦♦", "◥█◤"]
+inks = ["ggg", "sss"]
+every = 24
+beat = [1, 2]
+
+[[art]]
+at = [10, 9]
+glyphs = ["♦♦♦", "◥█◤"]
+inks = ["ggg", "sss"]
+every = 24
+beat = [2, 2]

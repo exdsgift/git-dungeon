@@ -1,5 +1,6 @@
 name = "Relapse"
 ink = "wine"
+arena = "forge"
 
 [[pose]]
 glyphs = ['◣▲ ▲◢', '▓◉█◉▓', ' ◥▼◤ ', ' ◢▤◣ ']

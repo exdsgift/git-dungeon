@@ -114,14 +114,17 @@ Cline leaves no signature, and Kilo Code and Windsurf only sign reviews, so name
 
 ## How a project gets its place
 
+Nine places come with git-dungeon: `arena`, `cells`, `garden`, `hold`, `lighthouse`, `mine`, `ruins`, `tower` and
+`village`. Yours join them.
+
 If `dungeon.toml` names a place for it under `[places]`, it has that one. Otherwise it gets the place that
-the fewest of your projects have, and keeps it as long as it is one of the six. What each one has is written
+the fewest of your projects have, and keeps it as long as it is one of the six shown. What each one has is written
 under `places` in `dungeon.json`, beside the picture on the `dungeon` branch: if you delete the branch, the places
 are given out again. A project that you rename on GitHub keeps its place too, as long as GitHub
 still answers to the old name: not if another repository has taken that name before the next run, nor if the project
 had already been forgotten, as below.
 
-One that leaves the six finds its place again if it comes back while you still have commits to it in the last 90
+One that leaves those six finds its place again if it comes back while you still have commits to it in the last 90
 days, or if `projects` names it. Any other is forgotten at the next reading: that file is public, and the project may
 be private by now. If it comes back later it gets a place anew. To fix one for good, name it under `[places]`.
 
@@ -129,7 +132,7 @@ be private by now. If it comes back later it gets a place anew. To fix one for g
 
 The place stays, and the room inside changes. In each game each project has a new one, made for that person,
 project, day and turn: the same data and turn always give the same room. About one room in seven is one of
-the six shipped ones instead: each project has its own turns for them, so a game may well show none.
+the nine shipped ones instead: each project has its own turns for them, so a game may well show none.
 
 If your folder has a room with the name of the place, such as `dungeon/rooms/tower.toml`, the projects of
 that place always have that one. To see the room of a file, name it: `rooms/tower`. For a place of yours
